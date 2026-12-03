@@ -1,0 +1,167 @@
+from typing import Any, Dict, List, Optional
+from pydantic import BaseModel, Field
+
+
+class LoginRequest(BaseModel):
+    identificador_acceso: str
+    credencial: str
+
+
+class CrearUsuarioRequest(BaseModel):
+    id_usuario: Optional[str] = None
+    nombre_completo: str
+    cedula_telefono: Optional[str] = None
+    cargo_finca: str
+    identificador_acceso: str
+    credencial: str = Field(min_length=4)
+    rol: str = Field(pattern="^(ADMINISTRADOR|OPERADOR)$")
+
+
+class ActualizarUsuarioRequest(BaseModel):
+    nombre_completo: Optional[str] = None
+    cedula_telefono: Optional[str] = None
+    cargo_finca: Optional[str] = None
+    rol: Optional[str] = Field(default=None, pattern="^(ADMINISTRADOR|OPERADOR)$")
+    nueva_credencial: Optional[str] = None
+
+
+class EstadoUsuarioRequest(BaseModel):
+    activo: bool
+
+
+class ConfiguracionUpdateRequest(BaseModel):
+    nombre_finca: str
+    hierro_oficial: str
+    proposito_principal: str
+    ubicacion: Optional[str] = None
+    capacidad_tanque_litros: float = Field(gt=0)
+    precio_ref_leche: float = Field(gt=0)
+    precio_ref_carne_kg: float = Field(gt=0)
+    dias_gestacion_ref: int = 283
+    dias_alerta_secado: int = 60
+
+
+class BootstrapInicialRequest(BaseModel):
+    id_usuario: Optional[str] = None
+    nombre_completo: str
+    cedula_telefono: Optional[str] = None
+    cargo_finca: str = "Propietario / Administrador General"
+    identificador_acceso: str
+    credencial: str = Field(min_length=4)
+    configuracion: ConfiguracionUpdateRequest
+    origen_conectividad: str = "ONLINE_DIRECTO"
+    fecha_hora_campo: Optional[int] = None
+
+
+class CrearRazaRequest(BaseModel):
+    nombre_raza: str
+
+
+class CrearAnimalRequest(BaseModel):
+    numero_identificador: str
+    hierro: Optional[str] = None
+    nombre_alias: str
+    sexo: str = Field(pattern="^(Hembra|Macho)$")
+    id_raza: str
+    proposito: str = "Doble Propósito"
+    condicion_fisiologica: str
+    esta_prenada: bool = False
+    numero_madre: Optional[str] = None
+    numero_padre: Optional[str] = None
+    peso_actual_kg: float = Field(gt=0)
+
+
+class OrdenoCampoRequest(BaseModel):
+    clave_envio_origen: str
+    id_animal: Optional[str] = None
+    numero_identificador: Optional[str] = None
+    fecha_hora: str
+    jornada: str = Field(pattern="^(Mañana|Tarde)$")
+    cantidad_litros: float = Field(gt=0)
+    origen_conectividad: str = "ONLINE_DIRECTO"
+    fecha_hora_campo: Optional[int] = None
+
+
+class PesajeCampoRequest(BaseModel):
+    clave_envio_origen: str
+    id_animal: Optional[str] = None
+    numero_identificador: Optional[str] = None
+    fecha_pesaje: str
+    peso_kg: float = Field(gt=0)
+    origen_conectividad: str = "ONLINE_DIRECTO"
+    fecha_hora_campo: Optional[int] = None
+
+
+class SanidadCampoRequest(BaseModel):
+    clave_envio_origen: str
+    ids_animales: Optional[List[str]] = None
+    numero_identificador: Optional[str] = None
+    tipo_evento: str
+    producto_usado: str
+    dias_retiro_leche: int = Field(default=0, ge=0)
+    dias_retiro_carne: int = Field(default=0, ge=0)
+    fecha_aplicacion: str
+    dosis_via: Optional[str] = None
+    responsable_sanitario: Optional[str] = None
+    origen_conectividad: str = "ONLINE_DIRECTO"
+    fecha_hora_campo: Optional[int] = None
+
+
+class DatosCriaParto(BaseModel):
+    numero_identificador: str
+    hierro: Optional[str] = None
+    nombre_alias: str
+    sexo: str = Field(pattern="^(Hembra|Macho)$")
+    id_raza: str
+    peso_nacer_kg: float = Field(gt=0)
+
+
+class ReproduccionCampoRequest(BaseModel):
+    clave_envio_origen: str
+    id_hembra: Optional[str] = None
+    numero_hembra: Optional[str] = None
+    tipo_evento: str
+    id_macho: Optional[str] = None
+    numero_macho: Optional[str] = None
+    fecha_evento: str
+    resultado: str
+    observaciones: Optional[str] = None
+    datos_cria: Optional[DatosCriaParto] = None
+    origen_conectividad: str = "ONLINE_DIRECTO"
+    fecha_hora_campo: Optional[int] = None
+
+
+class OperacionLoteItem(BaseModel):
+    clave_envio_origen: str
+    tipo_operacion: str = Field(pattern="^(ORDENO|PESAJE|SANIDAD|REPRODUCCION)$")
+    payload: Dict[str, Any]
+    fecha_hora_captura: Optional[int] = None
+
+
+class SincronizarLoteRequest(BaseModel):
+    operaciones: List[OperacionLoteItem]
+
+
+class VentaLecheRequest(BaseModel):
+    fecha_despacho: str
+    litros_vendidos: float = Field(gt=0)
+    precio_unitario_litro: float = Field(gt=0)
+    comprador_destino: str
+
+
+class VentaCanalRequest(BaseModel):
+    id_animal: Optional[str] = None
+    numero_identificador: Optional[str] = None
+    fecha_beneficio: str
+    peso_vivo_kg: float = Field(gt=0)
+    rendimiento_canal_pct: float = Field(default=53.0, gt=0, le=100)
+    precio_kg: float = Field(gt=0)
+    comprador_matadero: str
+
+
+class TransaccionFinancieraRequest(BaseModel):
+    tipo_movimiento: str = Field(pattern="^(Ingreso|Egreso)$")
+    categoria: str
+    monto: float = Field(gt=0)
+    fecha_transaccion: str
+    descripcion: str

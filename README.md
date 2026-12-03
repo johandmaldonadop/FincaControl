@@ -10,55 +10,74 @@
 
 ---
 
-## 🔴 El Problema
-En las fincas productoras comúnmente se carece de mecanismos formales y ágiles para llevar una trazabilidad ordenada del ganado, la producción y las acciones del personal. La dependencia de registros físicos (papel o libretas) dificulta la consulta rápida por parte del propietario, expone a riesgos sanitarios por falta de control de tiempos de retiro y provoca extravíos o errores de transcripción.
+## 🗂️ Estructura Ordenada del Proyecto
 
-## 🟢 Nuestra Solución (Arquitectura Primero Online + Extensión Offline de Campo y Propuesta A)
-Ofrecemos **una sola aplicación móvil en Flutter** que adapta su experiencia según el rol (**Propuesta A**) sobre un núcleo **Primero Online** (Base de Datos Relacional Central como Fuente Única de Verdad) complementado con una **Extensión Offline Táctica de Campo** (caché ligera y cola FIFO en SQLite móvil) para capturar ordeños, pesajes, sanidad y partos en vaqueras sin señal y sincronizarlos en cuanto regrese la cobertura.
+Todo el repositorio está dividido en **4 carpetas principales** claramente separadas según su función:
 
----
-
-## 🎯 Características Principales (Alcance)
-
-### Dentro del Alcance 📋
-* **Inicio de Sesión (`🔐 Login`), Gestión de Trabajadores (`👥 Usuarios y Roles`) y Propuesta A — Experiencia Dual por Rol:**
-  * **Inicio de Sesión y Administración de Personal:** Pestaña de inicio de sesión que autentica credenciales y dirige automáticamente según el rol (`ADMINISTRADOR` vs. `OPERADOR`), con sesión persistente en campo. Incluye un panel exclusivo para que el `Administrador` en línea cree cuentas de trabajadores, les asigne cargo en la finca, restablezca contraseñas/PIN y suspenda lógicamente su acceso (`activo = FALSE`) cuando dejen de laborar, preservando intacta su autoría en el historial auditado.
-  * **Trabajador (`📱 Terminal de Carga`):** 4 tarjetas táctiles grandes (*Ordeño, Pesaje, Sanidad, Reproducción/Parto*), buscador instantáneo de corral por `N° Identificador` con semáforo sanitario y buzón local de cola offline.
-  * **Administrador (`📊 Vista Rápida` + Control Online + `📜 Historial de Acciones`):** Lectura ejecutiva inmediata de tanque, rebaño, alertas y caja, gobierno de operaciones maestras/comerciales en línea y auditoría total.
-  * **Principio de Limpieza Visual en Uso Real:** La aplicación en producción mantiene pantallas operativas limpias y directas, sin bloques de texto explicativo extensos ni calcos literales de la Guía de Usuario.
-* **Gestión de Inventario, Condiciones Fisiológicas y Genealogía:** Registro separando **Número Identificador** único en activos vs. **Hierro** descriptivo (propietario y procedencia), catálogo maestro extensible de **razas**, clasificación por **condiciones fisiológicas venezolanas** (*Becerro/a, Maute/a, Novillo/Novilla, Toro Reproductor, Vaca parida, Vaca escotera, Vaca seca*), estado de **preñez** condicional y genealogía por `N° Identificador`. *(Altas manuales/compras exclusivas del Administrador Online; en campo solo se incorporan crías nacidas en un **Parto**).*
-* **Control de Producción (Leche y Carne):** Ordeño diario (Mañana/Tarde) con desvío automático a descarte por retiro activo, gestión y despacho Online del tanque de enfriamiento, pesajes periódicos con cálculo automático de `GDP` y venta en canal Online con liberación del `N° Identificador`.
-* **Módulo Financiero Operativo (Online):** Libro de caja con ingresos automáticos por venta de leche/canal, registro de egresos y cálculo del costo directo por litro de leche (`$/L`).
-* **Historial General Inmutable de Acciones (`📜 Historial de Acciones`):** Bitácora *append-only* exclusiva para el Administrador que audita todo cambio realizado por Administrador o Trabajador (Online u Offline sincronizado), conservando tanto la hora real de captura en campo como la hora de recepción en servidor.
-
-### Fuera de Alcance 🚫
-* Contabilidad fiscal compleja (facturación electrónica tributaria avanzada).
-* Marketplace público o comercio electrónico abierto a terceros.
-* Soporte para otras especies agropecuarias (diseñado exclusivamente para ganado bovino de doble propósito).
+```text
+FincaControl-main/
+├── fincacontrol_app/             # 📱 Aplicación móvil Android (Flutter + SQLite táctico local)
+├── backend/                      # ⚙️ Servidor API REST (FastAPI) conectado a SQLite Cloud
+├── prototipo/                    # 🎨 Prototipo interactivo web original (HTML / CSS / JS)
+├── docs/                         # 📚 Documentación técnica, académica y de validación (sin duplicados)
+│   ├── 01_planificacion/         # Historias de usuario, planificación y especificación de módulos
+│   ├── 02_arquitectura_y_datos/  # Diagrama UML SQLite Cloud, estructuras de datos, modelo BD y resumen Fases A/B
+│   ├── 03_manuales/              # Guía de usuario orientada a procesos (.md y .pdf)
+│   ├── 04_validacion_usabilidad/ # Formulario, informe de evaluación y encuestas PDF (1..7)
+│   └── 05_referencia_inicial/    # Enunciados, propuestas iniciales y diagramas base
+└── .agents/skills/               # 🤖 Reglas de negocio y arquitectura para asistencia de desarrollo
+```
 
 ---
 
-## 🛠️ Definición Arquitectónica y Tecnológica
-* **Frontend Móvil (Cross-Platform):** **Flutter (Dart 3+)** con arquitectura en capas y controles táctiles ergonómicos (`>= 48px`) para uso bajo luz solar en corral.
-* **Base de Datos Relacional Central y API Lógica (Primero Online):** Esquema relacional estándar SQL de **12 tablas** + contrato lógico **API REST (`/api/v1`)** *(tecnología de backend e infraestructura de despliegue a definir en fase posterior)*.
-* **Persistencia Local Táctica en el Móvil (Extensión Offline de Campo):** **SQLite** ligero de **3 tablas** (`cache_padron_activo`, `cache_referencia_resumen` y `cola_envios_campo` FIFO) exclusivamente para consulta rápida en corral y encolamiento de capturas de campo sin señal.
+## 🚀 Cómo Abrir y Ejecutar Cada Parte
+
+### 1. Servidor Backend + Base de Datos (`backend/`)
+El backend conecta la app móvil con `fincacontrol.sqlite` en **SQLite Cloud**:
+```powershell
+cd backend
+.\.venv\Scripts\uvicorn.exe app.main:app --host 0.0.0.0 --port 8000
+```
+* Documentación interactiva (Swagger): `http://127.0.0.1:8000/docs`
+
+### 2. Aplicación Móvil en Android Studio (`fincacontrol_app/`)
+El complemento oficial de **Flutter** y la configuración de arranque (`main.dart`) ya están configurados para Android Studio:
+1. Abre **Android Studio** y haz clic en **Open** (*Abrir*).
+2. **Importante:** Selecciona específicamente la subcarpeta **`fincacontrol_app`** (no la carpeta raíz `FincaControl-main`).
+3. En la barra superior verás preseleccionado **`main.dart`**. En el selector de dispositivos (al lado de `main.dart`), elige el emulador **`Medium Phone`** (o tu teléfono Android conectado por USB con *Depuración por USB* activa) y presiona el botón verde **Ejecutar (`▶`)**.
+
+> **Instalación directa en teléfono físico:** También tienes el instalador compilado listo en [`fincacontrol_app/build/app/outputs/flutter-apk/app-debug.apk`](./fincacontrol_app/build/app/outputs/flutter-apk/app-debug.apk).
+
+### 3. Prototipo Interactivo Original (`prototipo/`)
+Abre [`prototipo/index.html`](./prototipo/index.html) en Chrome o Edge para consultar el prototipo funcional completo de referencia.
 
 ---
 
-## 📂 Documentación Técnica y Entregables de Análisis
-* 🗄️ **[Modelo Formal de Base de Datos Relacional Central, SQLite Móvil y API Lógica (`modelo_base_de_datos.md`)](./modelo_base_de_datos.md)**
-* 📘 **[Guía de Usuario Orientada a Procesos (`GUIA_DE_USUARIO.md`)](./GUIA_DE_USUARIO.md)** y **[Versión Ejecutiva en PDF (`GUIA_DE_USUARIO.pdf`)](./GUIA_DE_USUARIO.pdf)**
-* ✅ **[Informe de Validación: Prototipo vs. Guía de Usuario (`informe_de_validacion.md`)](./informe_de_validacion.md)**
-* 📋 **[Historias de Usuario y Criterios de Aceptación BDD (`historias_de_usuario.md`)](./historias_de_usuario.md)**
-* 🗂️ **[Planificación de Módulos y Roadmap (`PLANIFICACION_MODULOS.md`)](./PLANIFICACION_MODULOS.md)**
-* 📖 **[Manual de Especificación de Módulos (`agentes/DOCUMENTACION_MODULOS.md`)](./agentes/DOCUMENTACION_MODULOS.md)**
-* 🔄 **[Skill de Arquitectura Primero Online + Extensión Offline de Campo (`.agents/skills/fincacontrol-offline-sync/SKILL.md`)](./.agents/skills/fincacontrol-offline-sync/SKILL.md)**
-* 🖥️ **[Prototipo Interactivo Verificable (`agentes/prototipo/index.html`)](./agentes/prototipo/index.html)**
+## 🔴 El Problema y 🟢 Nuestra Solución
+En las fincas productoras comúnmente se carece de mecanismos ágiles para llevar trazabilidad ordenada del ganado, la producción y las acciones del personal. **FincaControl** ofrece una aplicación móvil en **Flutter** con experiencia dual por rol (**Propuesta A**) sobre un núcleo **Primero Online** (**SQLite Cloud** de **14 tablas** + **FastAPI `/api/v1`**) complementado con una **Extensión Offline Táctica de Campo** (**SQLite local** en el teléfono con **3 tablas**: `cache_padron_activo`, `cache_referencia_resumen` y `cola_envios_campo` FIFO).
 
 ---
 
-## 🚀 Verificación Rápida del Prototipo Interactivo
-Abra [`agentes/prototipo/index.html`](./agentes/prototipo/index.html) en cualquier navegador moderno (Chrome / Edge) para probar en vivo:
-1. **Alternancia de Rol (Propuesta A):** Haga clic en el badge superior `👤 Rol: Administrador (Vista Rápida)` para cambiar a `👷 Rol: Trabajador (Terminal de Carga)` y comprobar cómo se adapta toda la interfaz.
-2. **Simulación de Campo Sin Señal y Cola FIFO:** Haga clic en `En Línea (Servidor Central)` para pasar a `Sin Señal (Modo Campo)`, registre un ordeño o pesaje como Trabajador, observe el buzón local y reconecte para sincronizar.
-3. **Auditoría Inmutable:** Con rol `Administrador`, abra `📜 Historial de Acciones` para filtrar y auditar todas las operaciones realizadas por ambos roles con sus marcas de tiempo de campo y servidor.
+## 📚 Índice Completo de Documentación (`docs/`)
+
+### 01. Planificación y Requerimientos
+* 📋 [Historias de Usuario y Criterios BDD (`historias_de_usuario.md`)](./docs/01_planificacion/historias_de_usuario.md)
+* 🗂️ [Planificación de Módulos y Roadmap (`PLANIFICACION_MODULOS.md`)](./docs/01_planificacion/PLANIFICACION_MODULOS.md)
+* 📖 [Especificación Detallada de Módulos (`DOCUMENTACION_MODULOS.md`)](./docs/01_planificacion/DOCUMENTACION_MODULOS.md)
+
+### 02. Arquitectura, Base de Datos y Backend
+* 📑 **[Informe Consolidado de Últimos Avances y Guía de Pruebas (`INFORME_AVANCES_PROYECTO.md`)](./docs/02_arquitectura_y_datos/INFORME_AVANCES_PROYECTO.md)** y **[Versión PDF (Tamaño Carta • Times New Roman)](./docs/02_arquitectura_y_datos/INFORME_AVANCES_PROYECTO.pdf)**
+* 📐 [Diagrama UML Relacional para SQLite Cloud (`DIAGRAMA_UML_SQLITE_CLOUD.md`)](./docs/02_arquitectura_y_datos/DIAGRAMA_UML_SQLITE_CLOUD.md)
+* 🧱 [Especificación Técnica de Estructuras de Datos y Complejidad (`ESPECIFICACION_TECNICA_DATOS.md`)](./docs/02_arquitectura_y_datos/ESPECIFICACION_TECNICA_DATOS.md)
+* 🗄️ [Modelo Formal de Base de Datos y API Lógica (`modelo_base_de_datos.md`)](./docs/02_arquitectura_y_datos/modelo_base_de_datos.md)
+* ⚙️ [Resumen Ejecutivo de Fases A y B (`RESUMEN_FASES_A_Y_B.md`)](./docs/02_arquitectura_y_datos/RESUMEN_FASES_A_Y_B.md)
+
+### 03. Manuales de Usuario
+* 📘 [Guía de Usuario en Markdown (`GUIA_DE_USUARIO.md`)](./docs/03_manuales/GUIA_DE_USUARIO.md)
+* 📄 [Guía de Usuario en PDF (`GUIA_DE_USUARIO.pdf`)](./docs/03_manuales/GUIA_DE_USUARIO.pdf)
+
+### 04. Validación y Pruebas de Usabilidad
+* 📝 [Formulario de Validación de Usabilidad (`.md`)](./docs/04_validacion_usabilidad/FORMULARIO_VALIDACION_USABILIDAD.md) y [Versión PDF](./docs/04_validacion_usabilidad/FORMULARIO_VALIDACION_USABILIDAD.pdf)
+* 📊 [Informe de Resultados de Evaluación de Usabilidad (`INFORME_RESULTADOS_EVALUACION_USABILIDAD.md`)](./docs/04_validacion_usabilidad/INFORME_RESULTADOS_EVALUACION_USABILIDAD.md)
+* ✅ [Informe de Validación Prototipo vs. Guía (`informe_de_validacion.md`)](./docs/04_validacion_usabilidad/informe_de_validacion.md)
+* 📁 [Encuestas Aplicadas Escaneadas (`encuestas/`)](./docs/04_validacion_usabilidad/encuestas)
