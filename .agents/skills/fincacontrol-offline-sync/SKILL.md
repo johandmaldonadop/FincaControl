@@ -1,148 +1,158 @@
 ---
 name: fincacontrol-offline-sync
 description: >-
-  Use this skill when designing or implementing the Offline-First architecture,
-<<<<<<< HEAD
-  local SQLite database schemas (including custom breeds catalog, animal ID number vs
-  hierro description, physiological conditions, and pregnancy status), sync queue mechanisms,
-  delta synchronization, and conflict resolution strategies for FincaControl in rural environments.
-=======
-  local SQLite database schemas, sync queue mechanisms, delta synchronization, and
-  conflict resolution strategies for FincaControl in rural environments.
->>>>>>> origin/Jose
+  Use this skill when designing or implementing FincaControl's Online-First + Tactical Field
+  Offline architecture in Flutter (Propuesta A dual role UI: Admin Quick View & Audit vs. Worker
+  Field Capture Terminal), the 12-table technology-agnostic Central Relational DB schema (including
+  immutable historial_acciones audit log), the 3-table lightweight mobile SQLite schema
+  (cache_padron_activo, cache_referencia_resumen, cola_envios_campo FIFO outbox), logical REST API
+  endpoints, and field sync/conflict rules.
 ---
 
-# FincaControl - Offline-First & Sincronización
+# FincaControl - Arquitectura Primero Online + Extensión Offline de Campo (Flutter + SQLite Móvil Ligero + BD Central)
 
-Esta guía define las mejores prácticas y procedimientos técnicos para garantizar que la aplicación móvil opere al 100% sin conexión a internet en potreros y vaqueras, sincronizando datos de forma segura cuando se restablezca la conectividad.
+Esta guía define la arquitectura aprobada para **FincaControl** (detallada formalmente en `modelo_base_de_datos.md`): un núcleo **Primero Online** gobernado por una **Base de Datos Relacional Central** (tecnología e infraestructura de despliegue a definir en fase posterior), combinado con una **Extensión Offline Táctica de Campo** en **Flutter + SQLite ligero** y una interfaz adaptativa por rol (**Propuesta A**) con **Historial Inmutable de Acciones**.
 
 ---
 
-## 1. Principios de la Arquitectura Offline-First
+## 1. Principios Arquitectónicos Cerrados
 
-<<<<<<< HEAD
-1. **Persistencia Local Primero:** Cualquier operación de creación, actualización o eliminación (CRUD) —incluyendo el alta de animales, eventos y la creación de **nuevas razas personalizadas** en el catálogo— se escribe y confirma inmediatamente en la base de datos local SQLite / almacenamiento local.
-2. **Latencia Cero en Campo:** La interfaz de usuario no debe bloquearse esperando respuestas de red.
-3. **Separación de Claves e Identificadores:**
-   * **UUID Interno (`uuid`):** Clave primaria técnica universal para sincronización sin colisiones entre dispositivos.
-   * **Número Identificador del Animal (`id_numero`):** Identificador numérico único dentro del rebaño activo (ej. `042`, `104`), utilizado para búsquedas en vaquera y como clave foránea de genealogía (`madre_numero`, `padre_numero`).
-   * **Descripción del Hierro (`hierro`):** Atributo descriptivo de texto (iniciales, letras o figura) que certifica propietario y procedencia del animal en Venezuela.
-
----
-
-## 2. Esquema Local Base y Cola de Sincronización (`sync_queue`)
-
-Además de las tablas operativas, el esquema local persiste los atributos fisiológicos y el catálogo extensible de razas:
-
-```sql
--- Catálogo extensible de razas bovinas (predeterminadas + creadas por el usuario)
-CREATE TABLE catalogo_razas (
-    id TEXT PRIMARY KEY,
-    nombre TEXT NOT NULL UNIQUE,
-    es_personalizada INTEGER NOT NULL DEFAULT 0,
-    created_at INTEGER NOT NULL
-);
-
--- Tabla principal de animales con distinción entre Número Identificador e Hierro
-CREATE TABLE animales (
-    uuid TEXT PRIMARY KEY,
-    id_numero TEXT NOT NULL,              -- N° Identificador del animal (único en activos)
-    hierro TEXT NOT NULL,                 -- Descripción del hierro (propietario/procedencia)
-    nombre_alias TEXT NOT NULL,
-    sexo TEXT NOT NULL,                   -- 'Hembra' | 'Macho'
-    raza TEXT NOT NULL,                   -- Nombre de raza (FK lógica a catalogo_razas)
-    proposito TEXT NOT NULL,
-    condicion_fisiologica TEXT NOT NULL,  -- 'Becerro', 'Becerra', 'Maute', 'Mauta', 'Novillo', 'Novilla', 'Toro Reproductor', 'Vaca parida', 'Vaca escotera', 'Vaca seca'
-    esta_prenada INTEGER NOT NULL DEFAULT 0, -- 1 = Sí, 0 = No (Solo aplica a Vacas y Novillas)
-    madre_numero TEXT,                    -- Referencia al id_numero de la madre
-    padre_numero TEXT,                    -- Referencia al id_numero del padre o semen
-    peso_actual REAL,
-    estado_actual TEXT NOT NULL DEFAULT 'Activo',
-    updated_at INTEGER NOT NULL
-);
-
--- Cola de sincronización
-CREATE TABLE sync_queue (
-    id TEXT PRIMARY KEY,               -- UUID de la operación en cola
-    entity_name TEXT NOT NULL,         -- 'Animal', 'CatalogoRaza', 'RegistroOrdeno', 'EventoSanitario', etc.
-=======
-1. **Persistencia Local Primero:** Cualquier operación de creación, actualización o eliminación (CRUD) se escribe y confirma inmediatamente en la base de datos local SQLite/Room.
-2. **Latencia Cero en Campo:** La interfaz de usuario no debe bloquearse esperando respuestas de red.
-3. **Identificadores Únicos Universales (UUID):** Todas las claves primarias deben ser UUID v4 generadas en el dispositivo móvil, nunca enteros autoincrementales centralizados, para evitar colisiones entre dispositivos.
+1. **Primero Online (Servidor Central = Fuente Única de Verdad):**
+   * Todos los saldos maestros (`leche_disponible_tanque`), cuentas de usuario (`usuarios`), inventario oficial, unicidad de `numero_identificador` activo, cálculo oficial de `GDP`, flujo de caja (`transacciones_financieras`) y bitácora de auditoría (`historial_acciones`) viven y se calculan en el Servidor Central.
+   * **Operaciones 100% Online (Exclusivas del `Administrador`):** Configuración de finca, **creación y administración de cuentas de trabajadores (`usuarios`)**, creación de razas en el catálogo maestro, carga inicial de inventario y compras manuales de animales, venta/despacho de leche del tanque, venta/beneficio en canal y transacciones financieras.
+2. **Inicio de Sesión (`🔐 Login`), Gestión de Trabajadores y Propuesta A — Una Sola App Flutter con Dos Experiencias por Rol:**
+   * **Autenticación y Gestión de Personal (`RBAC`):** El usuario inicia sesión en `🔐 Iniciar Sesión` (`POST /api/v1/auth/login`) con su `identificador_acceso` y contraseña/PIN; el servidor valida `activo = TRUE` y activa automáticamente la experiencia correspondiente a su rol. El `Administrador` en línea gestiona al personal desde `👥 Gestión de Usuarios y Roles` (`GET / POST / PUT / PATCH /api/v1/usuarios`), creando trabajadores (`OPERADOR`), asignándoles cargo en la finca y desactivándolos lógicamente (`activo = FALSE`, sin `DELETE`) cuando se retiran para preservar intacta su trazabilidad en `historial_acciones`.
+   * **Principio de Interfaz Operativa Limpia (No Calco de la Guía de Usuario):** En uso real, la aplicación Flutter no incluye párrafos explicativos extensos ni es un calco literal de la Guía de Usuario; presenta formularios limpios y directos con micro-tooltips (`ℹ️`) solo en siglas puntuales (`GDP`, `Tiempo de Retiro`).
+   * **`OPERADOR` (Trabajador — *Terminal Ligera de Carga en Campo*):** Pantalla minimalista con 4 tarjetas táctiles grandes (*Ordeño, Pesaje, Sanidad, Reproducción/Parto*), buscador instantáneo de corral por `numero_identificador` con semáforo sanitario y monitor de su cola local de envíos. Oculta configuración, gestión de usuarios, finanzas, ventas, creación manual de animales/razas e historial de auditoría.
+   * **`ADMIN` (Administrador — *Vista Rápida, Control Online y Auditoría*):** Tablero ejecutivo de lectura rápida en el móvil (*Tanque, Rebaño, Retiros, Caja y Últimas Acciones*), módulos administrativos/comerciales Online, gestión de trabajadores y acceso exclusivo al **`📜 Historial de Acciones`**.
+3. **Extensión Offline Acotada Exclusivamente a Campo (3 Tablas Ligeras en SQLite Móvil):**
+   * El teléfono **no** replica las 12 tablas históricas ni financieras de la finca. Solo almacena en SQLite local **3 tablas ligeras** para que el trabajador capture datos sin señal en vaqueras y potreros:
+     1. `cache_padron_activo` (lectura rápida y validación de retiro sanitario en corral).
+     2. `cache_referencia_resumen` (hierro oficial, catálogo de razas JSON y último snapshot ejecutivo de solo lectura para el Admin).
+     3. `cola_envios_campo` (buzón de salida FIFO para `ORDENO`, `PESAJE`, `SANIDAD`, `REPRODUCCION` y `PARTO_CON_CRIA`).
+4. **Regla de Altas de Animales:**
+   * El inventario inicial y las compras externas (`CARGA_INICIAL`, `COMPRA_EXTERNA`) solo los registra el **`ADMIN` en línea**.
+   * En campo, el **`OPERADOR`** únicamente incorpora nuevos animales como crías recién nacidas al registrar un **Parto** (`NACIMIENTO_PARTO`, vinculando a la madre por su `numero_identificador`).
+5. **Auditoría Transversal Inmutable (`historial_acciones`):**
+   * Toda acción o cambio realizado por `ADMIN` u `OPERADOR` inserta atómicamente un registro *append-only* (sin `UPDATE` ni `DELETE`) con autor, rol, módulo, entidad afectada, detalle del cambio, origen (`ONLINE` vs. `OFFLINE_SINCRONIZADO`), **hora real de captura en campo** y **hora de recepción en servidor**.
 
 ---
 
-## 2. Estructura de la Cola de Sincronización (`sync_queue`)
-
-Cada mutación local debe registrar una entrada en la tabla interna de sincronización:
-
-```sql
-CREATE TABLE sync_queue (
-    id TEXT PRIMARY KEY,               -- UUID de la operación en cola
-    entity_name TEXT NOT NULL,         -- 'Animal', 'RegistroOrdeno', 'EventoSanitario', etc.
->>>>>>> origin/Jose
-    entity_id TEXT NOT NULL,           -- UUID del registro afectado
-    operation_type TEXT NOT NULL,      -- 'INSERT', 'UPDATE', 'DELETE'
-    payload_json TEXT NOT NULL,        -- Datos serializados de la entidad
-    created_at INTEGER NOT NULL,       -- Timestamp UNIX en milisegundos (UTC)
-    status TEXT NOT NULL DEFAULT 'PENDING', -- 'PENDING', 'SYNCING', 'FAILED', 'CONFLICT'
-    retry_count INTEGER NOT NULL DEFAULT 0,
-    last_error TEXT
-);
-```
-
----
-
-## 3. Protocolo de Sincronización Delta
-
-Cuando el listener de conectividad detecta red (WiFi o datos móviles):
+## 2. Flujo de Sincronización Táctica: Móvil de Campo ➔ API Lógica ➔ Administrador
 
 ```mermaid
 sequenceDiagram
-    participant App as App Móvil (Local)
-    participant Queue as sync_queue
-    participant API as Servidor Remoto
-    
-    App->>Queue: Consultar registros con status = 'PENDING'
-    Queue-->>App: Lote de operaciones ordenadas por created_at ASC
-    App->>API: POST /api/v1/sync/batch (con payload y timestamps)
-    alt Sincronización Exitosa
-        API-->>App: HTTP 200 OK (IDs confirmados)
-        App->>Queue: DELETE o marcar status = 'SYNCED'
-    else Conflicto de Concurrencia
-        API-->>App: HTTP 409 Conflict (Datos del servidor)
-        App->>App: Aplicar resolución de conflictos
-    end
+    participant Op as 📱 App Flutter (Trabajador - Terminal de Carga)
+    participant SQLite as 🗄️ SQLite Móvil (3 Tablas Ligeras)
+    participant API as 🌐 API REST Lógica + BD Relacional Central (12 Tablas)
+    participant Adm as 📊 App Flutter (Admin - Vista Rápida & Historial)
+
+    Note over Op,API: 0. Inicio de Jornada con Señal
+    Op->>API: GET /api/v1/campo/cache-inicial
+    API-->>SQLite: Refresca cache_padron_activo + cache_referencia_resumen
+
+    Note over Op,SQLite: 1. Faena en Vaquera / Manga (SIN SEÑAL)
+    Op->>SQLite: Valida N° ID y retiro en cache_padron_activo (<20ms)
+    Op->>SQLite: Inserta evento en cola_envios_campo (FIFO + fecha_hora_captura_campo)
+
+    Note over Op,API: 2. Dispositivo Recupera Conectividad
+    Op->>SQLite: Lee cola_envios_campo WHERE estado_envio = 'PENDIENTE' ORDER BY orden_fifo ASC
+    Op->>API: POST /api/v1/campo/sincronizar-lote (Batch idempotente por id_cola_uuid)
+    API->>API: Aplica mutaciones en tablas maestras + Inserta en historial_acciones (OFFLINE_SINCRONIZADO)
+    API-->>Op: HTTP 200 OK (Confirmación por id_cola_uuid + caché actualizada)
+    Op->>SQLite: Limpia ítems enviados y actualiza caché local
+
+    Note over API,Adm: 3. Supervisión Rápida y Auditoría del Administrador
+    Adm->>API: GET /api/v1/resumen-ejecutivo & GET /api/v1/historial-acciones
+    API-->>Adm: KPIs al día + Bitácora con hora real de campo y hora de servidor
 ```
 
 ---
 
-## 4. Estrategia de Resolución de Conflictos
+## 3. Esquema SQLite Ligero en el Dispositivo Móvil (Flutter `sqflite` / `drift`)
 
-1. **Última Escritura Gana (Last-Write-Wins - LWW):** Basado en el campo `updated_at` (UTC) del registro.
-<<<<<<< HEAD
-2. **Catálogo de Razas (`CatalogoRaza`):** Unión aditiva sin pérdida (*Set Union* por nombre normalizado de raza), permitiendo que las razas registradas offline en cualquier dispositivo se integren al catálogo general de la finca.
-3. **Eventos Inmutables (Append-Only):**
-   * Los pesajes (`RegistroPesaje`) y los ordeños (`RegistroOrdeno`) son registros históricos inmutables.
-4. **Control de Errores y Reintentos:**
-=======
-2. **Eventos Inmutables (Append-Only):**
-   * Los pesajes (`RegistroPesaje`) y los ordeños (`RegistroOrdeno`) son registros históricos inmutables. Nunca generan conflicto de edición: si existen dos registros con la misma fecha y jornada, se valida a nivel de negocio si es un duplicado accidental.
-3. **Control de Errores y Reintentos:**
->>>>>>> origin/Jose
-   * Backoff exponencial: 1s, 2s, 4s, 8s hasta un máximo de 5 reintentos antes de alertar al usuario.
+```sql
+PRAGMA foreign_keys = ON;
+
+-- 1. Caché de solo lectura del padrón activo y semáforo sanitario para validación en corral
+CREATE TABLE cache_padron_activo (
+    id_animal                TEXT PRIMARY KEY,
+    numero_identificador     TEXT NOT NULL UNIQUE,
+    hierro                   TEXT NOT NULL,
+    nombre_alias             TEXT NOT NULL,
+    sexo                     TEXT NOT NULL,
+    raza_nombre              TEXT NOT NULL,
+    condicion_fisiologica    TEXT NOT NULL,
+    esta_prenada             TEXT NOT NULL,
+    peso_actual_kg           REAL NOT NULL,
+    fecha_ultimo_pesaje      TEXT,
+    tiene_retiro_leche_activo INTEGER NOT NULL DEFAULT 0,
+    fin_retiro_leche         TEXT,
+    tiene_retiro_carne_activo INTEGER NOT NULL DEFAULT 0,
+    fin_retiro_carne         TEXT,
+    sincronizado_en          TEXT NOT NULL
+);
+
+CREATE INDEX idx_cache_padron_numero ON cache_padron_activo(numero_identificador);
+
+-- 2. Caché de referencia (Hierro oficial, Razas JSON y último snapshot de Vista Rápida)
+CREATE TABLE cache_referencia_resumen (
+    id_registro              INTEGER PRIMARY KEY CHECK (id_registro = 1),
+    nombre_finca             TEXT NOT NULL,
+    hierro_oficial           TEXT NOT NULL,
+    catalogo_razas_json      TEXT NOT NULL,
+    resumen_ejecutivo_json   TEXT,
+    actualizado_en           TEXT NOT NULL
+);
+
+-- 3. Buzón local de salida FIFO para capturas de campo sin señal
+CREATE TABLE cola_envios_campo (
+    orden_fifo               INTEGER PRIMARY KEY AUTOINCREMENT,
+    id_cola_uuid             TEXT NOT NULL UNIQUE,
+    id_usuario               TEXT NOT NULL,
+    usuario_nombre           TEXT NOT NULL,
+    usuario_rol              TEXT NOT NULL,
+    tipo_operacion           TEXT NOT NULL CHECK (tipo_operacion IN ('ORDENO', 'PESAJE', 'SANIDAD', 'REPRODUCCION', 'PARTO_CON_CRIA')),
+    entidad_referencia       TEXT NOT NULL,
+    payload_json             TEXT NOT NULL,
+    fecha_hora_captura_campo TEXT NOT NULL,
+    estado_envio             TEXT NOT NULL DEFAULT 'PENDIENTE' CHECK (estado_envio IN ('PENDIENTE', 'ENVIANDO', 'SINCRONIZADO', 'REQUIERE_REVISION')),
+    intentos                 INTEGER NOT NULL DEFAULT 0,
+    mensaje_servidor         TEXT
+);
+
+CREATE INDEX idx_cola_estado_fifo ON cola_envios_campo(estado_envio, orden_fifo ASC);
+```
+
+> **Nota sobre la Base de Datos Relacional Central (12 Tablas):** Consultar el DDL SQL estándar completo, diagrama entidad-relación y diccionario de datos en [`modelo_base_de_datos.md`](../../../modelo_base_de_datos.md) (`configuracion_finca`, `usuarios`, `catalogo_razas`, `animales`, `registros_pesaje`, `registros_ordeno`, `eventos_sanitarios`, `eventos_reproductivos`, `ventas_leche`, `ventas_canal`, `transacciones_financieras` e `historial_acciones`).
 
 ---
 
-## 5. Checklist de Verificación para el Desarrollador
-<<<<<<< HEAD
-- [ ] ¿Todas las entidades utilizan UUID v4 como llave primaria de sincronización?
-- [ ] ¿Se distingue claramente `id_numero` (identificador individual y clave de genealogía) de `hierro` (descripción de propiedad/procedencia)?
-- [ ] ¿Las nuevas razas registradas por el usuario se persisten localmente para futuros registros offline?
-- [ ] ¿Las consultas críticas tienen índices creados sobre `id_numero`, `condicion_fisiologica` y `hierro`?
-=======
-- [ ] ¿Todas las entidades utilizan UUID v4 como llave primaria?
-- [ ] ¿Los formularios responden inmediatamente al pulsar guardar en modo avión?
-- [ ] ¿Las consultas críticas (búsqueda por ID de hierro) tienen índices creados en SQLite?
->>>>>>> origin/Jose
-- [ ] ¿Se maneja la encriptación de datos sensibles en el dispositivo (SQLCipher / Keystore)?
+## 4. Contrato Lógico de Endpoints REST (`/api/v1`)
+
+| Método | Ruta Lógica | Rol | Conectividad | Propósito y Auditoría |
+| :---: | :--- | :---: | :---: | :--- |
+| `POST` | `/api/v1/auth/login` | Todos | Online | Autentica credenciales (`activo = TRUE`) y define la experiencia UI (`ADMINISTRADOR` vs `OPERADOR`). |
+| `GET` / `POST` / `PUT` / `PATCH` | `/api/v1/usuarios` | `ADMIN` | **100% Online** | Lista, crea trabajadores (`OPERADOR`), restablece claves o suspende cuentas (`activo = FALSE`) + audita. |
+| `GET` | `/api/v1/resumen-ejecutivo` | `ADMIN` | Online | Alimenta `Vista Rápida (Admin)` (KPIs, alertas, últimos ordeños y últimas 4 acciones). |
+| `GET` | `/api/v1/campo/cache-inicial` | Todos | Online | Descarga `cache_padron_activo` + `cache_referencia_resumen` al móvil. |
+| `POST` | `/api/v1/campo/sincronizar-lote` | `OPERADOR`, `ADMIN` | Al reconectar | Procesa en orden FIFO `cola_envios_campo` (idempotente por `id_cola_uuid`) y registra en `historial_acciones` (`OFFLINE_SINCRONIZADO`). |
+| `GET` / `PUT` | `/api/v1/configuracion` | `ADMIN` | **100% Online** | Consulta o actualiza parámetros maestros e hierro oficial + audita. |
+| `GET` / `POST` | `/api/v1/razas` | `ADMIN` (`POST`) | **100% Online** | Lista o agrega razas al catálogo maestro + audita. |
+| `GET` / `POST` | `/api/v1/animales` | `ADMIN` (`POST`) | **100% Online** | Consulta censo o registra carga inicial/compras manuales + audita. |
+| `POST` | `/api/v1/ordenos` | `OPERADOR`, `ADMIN` | Online / Cola Campo | Registra ordeño validando retiro en leche; suma a tanque o descarte + audita. |
+| `POST` | `/api/v1/pesajes` | `OPERADOR`, `ADMIN` | Online / Cola Campo | Registra pesaje, calcula `GDP`, actualiza `peso_actual_kg` + audita. |
+| `POST` | `/api/v1/sanidad` | `OPERADOR`, `ADMIN` | Online / Cola Campo | Registra tratamiento, activa fechas de retiro en leche/carne + audita. |
+| `POST` | `/api/v1/reproduccion` | `OPERADOR`, `ADMIN` | Online / Cola Campo | Registra celo, monta, preñez, secado o **Parto** (alta automática de cría) + audita. |
+| `POST` | `/api/v1/ventas-leche` | `ADMIN` | **100% Online** | Valida stock en tanque, descuenta litros, crea ingreso financiero + audita. |
+| `POST` | `/api/v1/ventas-canal` | `ADMIN` | **100% Online** | Valida ausencia de retiro en carne, desincorpora res, libera `numero_identificador`, crea ingreso + audita. |
+| `GET` / `POST` | `/api/v1/finanzas` | `ADMIN` | **100% Online** | Consulta libro de caja, costo directo por litro (`$/L`) y registra asientos + audita. |
+| `GET` | `/api/v1/historial-acciones` | `ADMIN` | **100% Online** | Consulta la bitácora inmutable con filtros por rol, módulo, origen de red y texto. |
+
+---
+
+## 5. Reglas de Integridad y Resolución sin Pérdida en Sincronización de Campo
+
+1. **Idempotencia por `id_cola_uuid`:** Si la red se corta tras procesar un lote antes de que el móvil reciba el `HTTP 200`, el reintento con el mismo `id_cola_uuid` es detectado en `historial_acciones` / tablas de eventos y devuelve confirmación sin duplicar litros en el tanque ni pesajes.
+2. **Protección Preventiva Local de Retiro Sanitario:** Si un trabajador aplica un antibiótico estando `Sin Señal`, la app actualiza de inmediato `tiene_retiro_leche_activo = 1` y `tiene_retiro_carne_activo = 1` en `cache_padron_activo` además de encolar el evento, protegiendo los ordeños posteriores en ese mismo teléfono.
+3. **Colisión de `numero_identificador` en Parto Offline (`conflicto_numero_pendiente`):** Si en un parto sin señal se asigna a la cría un `numero_identificador` que ya fue ocupado en el servidor, el Backend **nunca rechaza ni pierde el nacimiento**: crea el becerro con sufijo temporal (`<numero>-PEND`), marca `conflicto_numero_pendiente = TRUE` para que el Administrador reasigne el número definitivo en línea y deja constancia en `historial_acciones`.

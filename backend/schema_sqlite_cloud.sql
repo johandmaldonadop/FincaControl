@@ -1,0 +1,277 @@
+-- ============================================================================
+-- FINCACONTROL — ESQUEMA OFICIAL SQLITE CLOUD (14 TABLAS + ÍNDICES + 3 TRIGGERS)
+-- Basado en DIAGRAMA_UML_SQLITE_CLOUD.md
+-- ============================================================================
+
+PRAGMA foreign_keys = ON;
+
+-- 1. CONFIGURACION_FINCA (Singleton id_config = 1)
+CREATE TABLE IF NOT EXISTS CONFIGURACION_FINCA (
+    id_config INTEGER PRIMARY KEY CHECK (id_config = 1),
+    nombre_finca TEXT NOT NULL,
+    hierro_oficial TEXT NOT NULL,
+    proposito_principal TEXT NOT NULL CHECK (proposito_principal IN ('Doble Propósito', 'Leche', 'Carne')),
+    ubicacion TEXT,
+    capacidad_tanque_litros REAL NOT NULL DEFAULT 2000.0 CHECK (capacidad_tanque_litros > 0),
+    precio_ref_leche REAL NOT NULL DEFAULT 0.45 CHECK (precio_ref_leche > 0),
+    precio_ref_carne_kg REAL NOT NULL DEFAULT 1.85 CHECK (precio_ref_carne_kg > 0),
+    dias_gestacion_ref INTEGER NOT NULL DEFAULT 283,
+    dias_alerta_secado INTEGER NOT NULL DEFAULT 60,
+    actualizado_en INTEGER NOT NULL
+);
+
+-- 2. USUARIOS (Control de Acceso RBAC y Gestión de Personal - HU-21)
+CREATE TABLE IF NOT EXISTS USUARIOS (
+    id_usuario TEXT PRIMARY KEY,
+    nombre_completo TEXT NOT NULL,
+    cedula_telefono TEXT,
+    cargo_finca TEXT NOT NULL,
+    identificador_acceso TEXT NOT NULL UNIQUE,
+    credencial_hash TEXT NOT NULL,
+    rol TEXT NOT NULL CHECK (rol IN ('ADMINISTRADOR', 'OPERADOR')),
+    activo INTEGER NOT NULL DEFAULT 1 CHECK (activo IN (0, 1)),
+    creado_por_usuario TEXT REFERENCES USUARIOS(id_usuario),
+    ultimo_acceso_en INTEGER,
+    creado_en INTEGER NOT NULL
+);
+
+-- 3. CATALOGO_RAZAS (Catálogo Maestro Extensible)
+CREATE TABLE IF NOT EXISTS CATALOGO_RAZAS (
+    id_raza TEXT PRIMARY KEY,
+    nombre_raza TEXT NOT NULL UNIQUE,
+    es_personalizada INTEGER NOT NULL DEFAULT 0 CHECK (es_personalizada IN (0, 1)),
+    creado_en INTEGER NOT NULL
+);
+
+-- 4. ANIMALES (Censo Central del Rebaño)
+CREATE TABLE IF NOT EXISTS ANIMALES (
+    id_animal TEXT PRIMARY KEY,
+    numero_identificador TEXT NOT NULL,
+    hierro TEXT NOT NULL,
+    nombre_alias TEXT NOT NULL,
+    sexo TEXT NOT NULL CHECK (sexo IN ('Hembra', 'Macho')),
+    id_raza TEXT NOT NULL REFERENCES CATALOGO_RAZAS(id_raza),
+    proposito TEXT NOT NULL CHECK (proposito IN ('Doble Propósito', 'Leche', 'Carne / Ceba')),
+    condicion_fisiologica TEXT NOT NULL CHECK (
+        condicion_fisiologica IN (
+            'Becerro', 'Becerra', 'Maute', 'Mauta',
+            'Novillo', 'Novillo / Torete', 'Novilla', 'Novilla de vientre',
+            'Toro', 'Toro Reproductor', 'Vaca parida', 'Vaca escotera', 'Vaca seca'
+        )
+    ),
+    esta_prenada INTEGER NOT NULL DEFAULT 0 CHECK (esta_prenada IN (0, 1)),
+    id_madre TEXT REFERENCES ANIMALES(id_animal),
+    id_padre TEXT REFERENCES ANIMALES(id_animal),
+    peso_actual_kg REAL NOT NULL CHECK (peso_actual_kg > 0),
+    estado_actual TEXT NOT NULL DEFAULT 'Activo' CHECK (
+        estado_actual IN ('Activo', 'Desincorporado / Canal', 'Muerto', 'Vendido Vivo')
+    ),
+    creado_en INTEGER NOT NULL,
+    actualizado_en INTEGER NOT NULL
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS uq_numero_id_activo
+    ON ANIMALES(numero_identificador)
+    WHERE estado_actual = 'Activo';
+
+CREATE INDEX IF NOT EXISTS idx_animales_estado_condicion
+    ON ANIMALES(estado_actual, condicion_fisiologica);
+
+CREATE INDEX IF NOT EXISTS idx_animales_genealogia
+    ON ANIMALES(id_madre, id_padre);
+
+-- 5. TANQUE_LECHE (Control de Inventario de Leche Comercial)
+CREATE TABLE IF NOT EXISTS TANQUE_LECHE (
+    id_tanque TEXT PRIMARY KEY,
+    capacidad_maxima_litros REAL NOT NULL CHECK (capacidad_maxima_litros > 0),
+    litros_disponibles REAL NOT NULL DEFAULT 0.0 CHECK (litros_disponibles >= 0),
+    temperatura_celsius REAL DEFAULT 4.0,
+    ultima_actualizacion INTEGER NOT NULL
+);
+
+-- 6. TRANSACCIONES_FINANCIERAS (Caja Operativa de la Finca)
+CREATE TABLE IF NOT EXISTS TRANSACCIONES_FINANCIERAS (
+    id_transaccion TEXT PRIMARY KEY,
+    id_usuario TEXT NOT NULL REFERENCES USUARIOS(id_usuario),
+    tipo_movimiento TEXT NOT NULL CHECK (tipo_movimiento IN ('Ingreso', 'Egreso')),
+    categoria TEXT NOT NULL,
+    monto REAL NOT NULL CHECK (monto > 0),
+    fecha_transaccion TEXT NOT NULL,
+    descripcion TEXT NOT NULL,
+    creado_en INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_finanzas_fecha_tipo
+    ON TRANSACCIONES_FINANCIERAS(fecha_transaccion DESC, tipo_movimiento);
+
+-- 7. REGISTROS_ORDENO (Producción Diaria de Leche)
+CREATE TABLE IF NOT EXISTS REGISTROS_ORDENO (
+    id_ordeno TEXT PRIMARY KEY,
+    clave_envio_origen TEXT NOT NULL UNIQUE,
+    id_animal TEXT NOT NULL REFERENCES ANIMALES(id_animal),
+    fecha_hora TEXT NOT NULL,
+    jornada TEXT NOT NULL CHECK (jornada IN ('Mañana', 'Tarde')),
+    cantidad_litros REAL NOT NULL CHECK (cantidad_litros > 0),
+    es_descarte INTEGER NOT NULL DEFAULT 0 CHECK (es_descarte IN (0, 1)),
+    id_tanque TEXT REFERENCES TANQUE_LECHE(id_tanque),
+    id_usuario TEXT NOT NULL REFERENCES USUARIOS(id_usuario),
+    creado_en INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_ordeno_animal_fecha
+    ON REGISTROS_ORDENO(id_animal, fecha_hora DESC);
+
+-- 8. VENTAS_LECHE (Despacho Comercial de Leche)
+CREATE TABLE IF NOT EXISTS VENTAS_LECHE (
+    id_venta_leche TEXT PRIMARY KEY,
+    id_tanque TEXT NOT NULL REFERENCES TANQUE_LECHE(id_tanque),
+    id_transaccion TEXT NOT NULL UNIQUE REFERENCES TRANSACCIONES_FINANCIERAS(id_transaccion),
+    fecha_despacho TEXT NOT NULL,
+    litros_vendidos REAL NOT NULL CHECK (litros_vendidos > 0),
+    precio_unitario_litro REAL NOT NULL CHECK (precio_unitario_litro > 0),
+    monto_total REAL NOT NULL CHECK (monto_total > 0),
+    comprador_destino TEXT NOT NULL,
+    id_usuario TEXT NOT NULL REFERENCES USUARIOS(id_usuario),
+    creado_en INTEGER NOT NULL
+);
+
+-- 9. REGISTROS_PESAJE (Control Ponderal y GDP)
+CREATE TABLE IF NOT EXISTS REGISTROS_PESAJE (
+    id_pesaje TEXT PRIMARY KEY,
+    clave_envio_origen TEXT NOT NULL UNIQUE,
+    id_animal TEXT NOT NULL REFERENCES ANIMALES(id_animal),
+    fecha_pesaje TEXT NOT NULL,
+    peso_kg REAL NOT NULL CHECK (peso_kg > 0),
+    peso_previo_kg REAL DEFAULT 0.0,
+    dias_transcurridos INTEGER DEFAULT 0,
+    gdp_kg_dia REAL DEFAULT 0.0,
+    desempeno TEXT NOT NULL CHECK (desempeno IN ('Excelente', 'Normal', 'Estancado', 'Inicial')),
+    id_usuario TEXT NOT NULL REFERENCES USUARIOS(id_usuario),
+    creado_en INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_pesaje_animal_fecha
+    ON REGISTROS_PESAJE(id_animal, fecha_pesaje DESC);
+
+-- 10. VENTAS_CANAL (Beneficio en Matadero y Liberación de N° Identificador)
+CREATE TABLE IF NOT EXISTS VENTAS_CANAL (
+    id_venta_canal TEXT PRIMARY KEY,
+    id_animal TEXT NOT NULL UNIQUE REFERENCES ANIMALES(id_animal),
+    id_transaccion TEXT NOT NULL UNIQUE REFERENCES TRANSACCIONES_FINANCIERAS(id_transaccion),
+    id_numero_liberado TEXT NOT NULL,
+    fecha_beneficio TEXT NOT NULL,
+    peso_vivo_kg REAL NOT NULL CHECK (peso_vivo_kg > 0),
+    rendimiento_canal_pct REAL NOT NULL CHECK (rendimiento_canal_pct > 0 AND rendimiento_canal_pct <= 100),
+    peso_canal_kg REAL NOT NULL CHECK (peso_canal_kg > 0),
+    precio_kg REAL NOT NULL CHECK (precio_kg > 0),
+    monto_total REAL NOT NULL CHECK (monto_total > 0),
+    comprador_matadero TEXT NOT NULL,
+    id_usuario TEXT NOT NULL REFERENCES USUARIOS(id_usuario),
+    creado_en INTEGER NOT NULL
+);
+
+-- 11. EVENTOS_SANITARIOS (Tratamientos Médicos y Tiempos de Retiro)
+CREATE TABLE IF NOT EXISTS EVENTOS_SANITARIOS (
+    id_evento_sanitario TEXT PRIMARY KEY,
+    clave_envio_origen TEXT NOT NULL UNIQUE,
+    tipo_evento TEXT NOT NULL,
+    producto_usado TEXT NOT NULL,
+    dias_retiro_leche INTEGER NOT NULL DEFAULT 0 CHECK (dias_retiro_leche >= 0),
+    dias_retiro_carne INTEGER NOT NULL DEFAULT 0 CHECK (dias_retiro_carne >= 0),
+    fecha_aplicacion TEXT NOT NULL,
+    fecha_fin_retiro_leche TEXT NOT NULL,
+    fecha_fin_retiro_carne TEXT NOT NULL,
+    dosis_via TEXT,
+    responsable_sanitario TEXT,
+    id_usuario TEXT NOT NULL REFERENCES USUARIOS(id_usuario),
+    creado_en INTEGER NOT NULL
+);
+
+-- 12. ANIMAL_EVENTOS_SANITARIOS (Tabla de Unión N:M Lote/Individual)
+CREATE TABLE IF NOT EXISTS ANIMAL_EVENTOS_SANITARIOS (
+    id TEXT PRIMARY KEY,
+    id_animal TEXT NOT NULL REFERENCES ANIMALES(id_animal),
+    id_evento_sanitario TEXT NOT NULL REFERENCES EVENTOS_SANITARIOS(id_evento_sanitario),
+    retiro_vigente INTEGER NOT NULL DEFAULT 1 CHECK (retiro_vigente IN (0, 1))
+);
+
+CREATE INDEX IF NOT EXISTS idx_animal_eventos_sanitarios_animal
+    ON ANIMAL_EVENTOS_SANITARIOS(id_animal, retiro_vigente);
+
+-- 13. EVENTOS_REPRODUCTIVOS (Ciclo Reproductivo y Alta Automática de Crías)
+CREATE TABLE IF NOT EXISTS EVENTOS_REPRODUCTIVOS (
+    id_evento_reproductivo TEXT PRIMARY KEY,
+    clave_envio_origen TEXT NOT NULL UNIQUE,
+    id_hembra TEXT NOT NULL REFERENCES ANIMALES(id_animal),
+    tipo_evento TEXT NOT NULL CHECK (
+        tipo_evento IN ('Celo', 'Inseminación / Monta', 'Diagnóstico Preñez', 'Secado', 'Parto', 'Aborto')
+    ),
+    id_macho TEXT REFERENCES ANIMALES(id_animal),
+    fecha_evento TEXT NOT NULL,
+    resultado TEXT NOT NULL,
+    fecha_estimada_parto TEXT,
+    fecha_alerta_secado TEXT,
+    id_cria_generada TEXT REFERENCES ANIMALES(id_animal),
+    observaciones TEXT,
+    id_usuario TEXT NOT NULL REFERENCES USUARIOS(id_usuario),
+    creado_en INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_repro_hembra_fecha
+    ON EVENTOS_REPRODUCTIVOS(id_hembra, fecha_evento DESC);
+
+-- 14. HISTORIAL_ACCIONES (Bitácora de Auditoría Inmutable Append-Only)
+CREATE TABLE IF NOT EXISTS HISTORIAL_ACCIONES (
+    id_historial TEXT PRIMARY KEY,
+    id_usuario TEXT NOT NULL REFERENCES USUARIOS(id_usuario),
+    rol_momento TEXT NOT NULL,
+    modulo TEXT NOT NULL,
+    tipo_accion TEXT NOT NULL,
+    entidad_afectada TEXT NOT NULL,
+    id_entidad_afectada TEXT NOT NULL,
+    datos_json TEXT NOT NULL,
+    origen_conectividad TEXT NOT NULL CHECK (origen_conectividad IN ('ONLINE_DIRECTO', 'OFFLINE_SINCRONIZADO')),
+    fecha_hora_campo INTEGER NOT NULL,
+    fecha_hora_servidor INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_historial_fecha
+    ON HISTORIAL_ACCIONES(fecha_hora_servidor DESC);
+
+CREATE INDEX IF NOT EXISTS idx_historial_modulo_rol
+    ON HISTORIAL_ACCIONES(modulo, rol_momento);
+
+-- ============================================================================
+-- TRIGGERS NATIVOS EN SQLITE CLOUD
+-- ============================================================================
+
+CREATE TRIGGER IF NOT EXISTS trg_cloud_acumular_leche_tanque
+AFTER INSERT ON REGISTROS_ORDENO
+FOR EACH ROW
+WHEN NEW.es_descarte = 0 AND NEW.id_tanque IS NOT NULL
+BEGIN
+    UPDATE TANQUE_LECHE
+    SET litros_disponibles = litros_disponibles + NEW.cantidad_litros,
+        ultima_actualizacion = NEW.creado_en
+    WHERE id_tanque = NEW.id_tanque;
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_cloud_descontar_leche_tanque
+AFTER INSERT ON VENTAS_LECHE
+FOR EACH ROW
+BEGIN
+    UPDATE TANQUE_LECHE
+    SET litros_disponibles = MAX(0.0, litros_disponibles - NEW.litros_vendidos),
+        ultima_actualizacion = NEW.creado_en
+    WHERE id_tanque = NEW.id_tanque;
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_cloud_desincorporar_animal_canal
+AFTER INSERT ON VENTAS_CANAL
+FOR EACH ROW
+BEGIN
+    UPDATE ANIMALES
+    SET estado_actual = 'Desincorporado / Canal',
+        actualizado_en = NEW.creado_en
+    WHERE id_animal = NEW.id_animal;
+END;
