@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../domain/models/app_models.dart';
 import '../core/agro_theme.dart';
 import '../view_models/app_view_model.dart';
+import 'hoja_vida_sheet.dart';
 
 class OperadorHomeScreen extends StatefulWidget {
   final AppViewModel vm;
@@ -25,133 +26,6 @@ class _OperadorHomeScreenState extends State<OperadorHomeScreen> {
   void dispose() {
     _searchCtrl.dispose();
     super.dispose();
-  }
-
-  Future<void> _abrirCapturaPruebaCola() async {
-    final animales = widget.vm.repo.listaPadronMemoria;
-    String numSeleccionado =
-        animales.isNotEmpty ? animales.first.numeroIdentificador : '042';
-    final litrosCtrl = TextEditingController(text: '12.5');
-    String jornada = 'Mañana';
-
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setModalState) => AlertDialog(
-          title: const Text('🥛 Captura Rápida de Ordeño'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                widget.vm.enLinea
-                    ? '🟢 En Línea: se enviará directo a SQLite Cloud.'
-                    : '🟠 Sin Señal: se guardará en SQLite local (cola_envios_campo FIFO).',
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w700,
-                  color: widget.vm.enLinea
-                      ? AgroColors.successText
-                      : AgroColors.warningText,
-                ),
-              ),
-              const SizedBox(height: 12),
-              if (animales.isNotEmpty)
-                DropdownButtonFormField<String>(
-                  initialValue: numSeleccionado,
-                  decoration: const InputDecoration(
-                    labelText: 'Vaca (Caché Local) *',
-                  ),
-                  items: animales
-                      .map(
-                        (a) => DropdownMenuItem(
-                          value: a.numeroIdentificador,
-                          child: Text(
-                            '#${a.numeroIdentificador} ${a.nombreAlias}${a.enRetiroLeche ? ' 🚨 (Retiro)' : ''}',
-                          ),
-                        ),
-                      )
-                      .toList(),
-                  onChanged: (v) {
-                    if (v != null) setModalState(() => numSeleccionado = v);
-                  },
-                ),
-              const SizedBox(height: 12),
-              DropdownButtonFormField<String>(
-                initialValue: jornada,
-                decoration: const InputDecoration(labelText: 'Jornada *'),
-                items: const [
-                  DropdownMenuItem(value: 'Mañana', child: Text('Mañana')),
-                  DropdownMenuItem(value: 'Tarde', child: Text('Tarde')),
-                ],
-                onChanged: (v) {
-                  if (v != null) setModalState(() => jornada = v);
-                },
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: litrosCtrl,
-                keyboardType:
-                    const TextInputType.numberWithOptions(decimal: true),
-                decoration: const InputDecoration(
-                  labelText: 'Litros Medidos (L) *',
-                ),
-              ),
-              if (widget.vm.repo.animalEnRetiroO1(numSeleccionado)) ...[
-                const SizedBox(height: 10),
-                Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: AgroColors.dangerBg,
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: AgroColors.dangerBorder),
-                  ),
-                  child: const Text(
-                    '🚨 ALERTA SANITARIA O(1): Esta vaca tiene retiro vigente. La leche irá a DESCARTE sin entrar al tanque.',
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w700,
-                      color: AgroColors.dangerText,
-                    ),
-                  ),
-                ),
-              ],
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Cancelar'),
-            ),
-            ElevatedButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Guardar'),
-            ),
-          ],
-        ),
-      ),
-    );
-
-    if (ok == true) {
-      final litros = double.tryParse(litrosCtrl.text.trim()) ?? 0.0;
-      if (litros <= 0) return;
-      try {
-        final msg = await widget.vm.registrarCapturaRapidaPruebaCola(
-          numeroAnimal: numSeleccionado,
-          litros: litros,
-          jornada: jornada,
-        );
-        if (mounted) {
-          ScaffoldMessenger.of(context)
-              .showSnackBar(SnackBar(content: Text(msg)));
-        }
-      } catch (e) {
-        if (mounted) {
-          ScaffoldMessenger.of(context)
-              .showSnackBar(SnackBar(content: Text('🚫 $e')));
-        }
-      }
-    }
   }
 
   @override
@@ -298,7 +172,13 @@ class _OperadorHomeScreenState extends State<OperadorHomeScreen> {
                         ),
                       )
                     else
-                      ...resultados.map((a) => _AnimalSemaphoreCard(animal: a)),
+                      ...resultados.map(
+                        (a) => InkWell(
+                          borderRadius: BorderRadius.circular(14),
+                          onTap: () => mostrarHojaVidaAnimal(context, vm, a),
+                          child: _AnimalSemaphoreCard(animal: a),
+                        ),
+                      ),
                   ],
                 ),
               ),
@@ -317,14 +197,31 @@ class _OperadorHomeScreenState extends State<OperadorHomeScreen> {
               const SizedBox(height: 10),
 
               if (esAncha)
-                GridView.count(
-                  crossAxisCount: 2,
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  mainAxisSpacing: 12,
-                  crossAxisSpacing: 12,
-                  childAspectRatio: 2.6,
-                  children: _buildFieldCards(),
+                Builder(
+                  builder: (context) {
+                    final cards = _buildFieldCards();
+                    return Column(
+                      children: [
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(child: cards[0]),
+                            const SizedBox(width: 12),
+                            Expanded(child: cards[1]),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(child: cards[2]),
+                            const SizedBox(width: 12),
+                            Expanded(child: cards[3]),
+                          ],
+                        ),
+                      ],
+                    );
+                  },
                 )
               else
                 Column(
@@ -412,7 +309,7 @@ class _OperadorHomeScreenState extends State<OperadorHomeScreen> {
                             children: [
                               Expanded(
                                 child: Text(
-                                  '⏳ ${op.tipoOperacion} • Animal #${op.payload['numero_identificador'] ?? ''} (${op.payload['cantidad_litros'] ?? ''} L)',
+                                  '⏳ ${op.tipoOperacion} • ${_resumenColaItem(op)}',
                                   style: const TextStyle(
                                     fontSize: 13.5,
                                     fontWeight: FontWeight.w700,
@@ -442,32 +339,50 @@ class _OperadorHomeScreenState extends State<OperadorHomeScreen> {
     );
   }
 
+  String _resumenColaItem(OperacionColaCampo op) {
+    final p = op.payload;
+    switch (op.tipoOperacion) {
+      case 'ORDENO':
+        return 'Animal #${p['numero_identificador'] ?? ''} (${p['cantidad_litros'] ?? ''} L)';
+      case 'PESAJE':
+        return 'Animal #${p['numero_identificador'] ?? ''} (${p['peso_kg'] ?? ''} kg)';
+      case 'SANIDAD':
+        return '${p['producto_usado'] ?? 'Evento'}';
+      case 'REPRODUCCION':
+        final cr = p['datos_cria'] as Map<String, dynamic>?;
+        final suf = cr != null ? ' -> Cría #${cr['numero_identificador']}' : '';
+        return '${p['tipo_evento'] ?? 'Evento'} #${p['numero_hembra'] ?? ''}$suf';
+      default:
+        return 'Pendiente de subir';
+    }
+  }
+
   List<Widget> _buildFieldCards() {
     return [
       _FieldActionCard(
         emoji: '🥛',
         titulo: 'Registrar Ordeño Diario',
-        subtitulo: 'Captura rápida Mañana/Tarde (Online o Cola Offline)',
+        subtitulo: 'Individual o planilla de vaquera (Mañana / Tarde)',
         destacado: true,
-        onTap: _abrirCapturaPruebaCola,
+        onTap: () => widget.vm.navegarA(ModuloActivo.ordenoTanque),
       ),
       _FieldActionCard(
         emoji: '⚖️',
         titulo: 'Registrar Pesaje en Manga',
         subtitulo: 'Peso vivo en báscula y cálculo automático de GDP',
-        onTap: () => widget.onModuloPendiente('Carne y Pesaje'),
+        onTap: () => widget.vm.navegarA(ModuloActivo.pesajeCarne),
       ),
       _FieldActionCard(
         emoji: '🩺',
         titulo: 'Sanidad y Tiempos de Retiro',
-        subtitulo: 'Vacunas, tratamientos y bloqueo sanitario',
-        onTap: () => widget.onModuloPendiente('Sanidad y Retiro'),
+        subtitulo: 'Vacunas INSAI, tratamientos y bloqueo sanitario',
+        onTap: () => widget.vm.navegarA(ModuloActivo.sanidadRetiros),
       ),
       _FieldActionCard(
         emoji: '🧬',
         titulo: 'Reproducción y Partos',
         subtitulo: 'Preñez, secado y parto con alta automática de cría',
-        onTap: () => widget.onModuloPendiente('Reproducción y Partos'),
+        onTap: () => widget.vm.navegarA(ModuloActivo.reproduccionPartos),
       ),
     ];
   }
@@ -600,53 +515,50 @@ class _FieldActionCard extends StatelessWidget {
         onTap: onTap,
         borderRadius: BorderRadius.circular(16),
         child: Container(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 15),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(16),
-            border: Border(
-              left: const BorderSide(color: AgroColors.primary, width: 6),
-              top: BorderSide(
-                color: destacado
-                    ? AgroColors.primaryBorder
-                    : AgroColors.borderMedium,
-                width: 1.5,
-              ),
-              right: BorderSide(
-                color: destacado
-                    ? AgroColors.primaryBorder
-                    : AgroColors.borderMedium,
-                width: 1.5,
-              ),
-              bottom: BorderSide(
-                color: destacado
-                    ? AgroColors.primaryBorder
-                    : AgroColors.borderMedium,
-                width: 1.5,
-              ),
+            border: Border.all(
+              color: destacado
+                  ? AgroColors.primaryBorder
+                  : AgroColors.borderMedium,
+              width: 1.6,
             ),
           ),
           child: Row(
             children: [
               Container(
-                width: 54,
+                width: 5,
                 height: 54,
                 decoration: BoxDecoration(
+                  color: AgroColors.primary,
+                  borderRadius: BorderRadius.circular(99),
+                ),
+              ),
+              const SizedBox(width: 11),
+              Container(
+                width: 52,
+                height: 52,
+                decoration: BoxDecoration(
                   color: AgroColors.primaryLight,
-                  borderRadius: BorderRadius.circular(15),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: AgroColors.primaryBorder),
                 ),
                 alignment: Alignment.center,
-                child: Text(emoji, style: const TextStyle(fontSize: 28)),
+                child: Text(emoji, style: const TextStyle(fontSize: 27)),
               ),
-              const SizedBox(width: 14),
+              const SizedBox(width: 13),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisAlignment: MainAxisAlignment.center,
+                  mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(
                       titulo,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
-                        fontSize: 16,
+                        fontSize: 15.5,
                         fontWeight: FontWeight.w800,
                         color: AgroColors.textMain,
                       ),
@@ -654,15 +566,23 @@ class _FieldActionCard extends StatelessWidget {
                     const SizedBox(height: 3),
                     Text(
                       subtitulo,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
                         fontSize: 13,
                         color: AgroColors.textMuted,
+                        height: 1.25,
                       ),
                     ),
                   ],
                 ),
               ),
-              const Icon(Icons.arrow_forward_ios, size: 16, color: AgroColors.primary),
+              const SizedBox(width: 6),
+              const Icon(
+                Icons.arrow_forward_ios,
+                size: 16,
+                color: AgroColors.primary,
+              ),
             ],
           ),
         ),

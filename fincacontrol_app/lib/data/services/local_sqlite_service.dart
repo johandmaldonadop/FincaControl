@@ -15,7 +15,6 @@ class LocalSqliteService {
 
   LocalSqliteService({this.usarMemoria = false});
 
-  // Respaldo en memoria para Web o entorno de pruebas unitarias
   final List<AnimalCache> _webPadronFallback = [];
   final Map<String, String> _webRefFallback = {};
   final List<OperacionColaCampo> _webColaFallback = [];
@@ -29,7 +28,7 @@ class LocalSqliteService {
 
     _db = await openDatabase(
       fullPath,
-      version: 1,
+      version: 2,
       onCreate: (db, version) async {
         await db.execute('''
           CREATE TABLE cache_padron_activo (
@@ -38,10 +37,14 @@ class LocalSqliteService {
             hierro TEXT NOT NULL,
             nombre_alias TEXT NOT NULL,
             sexo TEXT NOT NULL,
+            id_raza TEXT,
             nombre_raza TEXT NOT NULL,
+            proposito TEXT DEFAULT 'Doble Propósito',
             condicion_fisiologica TEXT NOT NULL,
             esta_prenada INTEGER,
             ultimo_peso_kg REAL NOT NULL,
+            numero_madre TEXT,
+            numero_padre TEXT,
             fecha_ultimo_pesaje TEXT,
             retiro_leche_vigente_hasta TEXT,
             retiro_carne_vigente_hasta TEXT,
@@ -76,6 +79,20 @@ class LocalSqliteService {
           'CREATE INDEX idx_cola_orden_fifo ON cola_envios_campo (estado_envio, fecha_hora_captura ASC);',
         );
       },
+      onUpgrade: (db, oldVersion, newVersion) async {
+        if (oldVersion < 2) {
+          for (final col in [
+            "ALTER TABLE cache_padron_activo ADD COLUMN id_raza TEXT;",
+            "ALTER TABLE cache_padron_activo ADD COLUMN proposito TEXT DEFAULT 'Doble Propósito';",
+            "ALTER TABLE cache_padron_activo ADD COLUMN numero_madre TEXT;",
+            "ALTER TABLE cache_padron_activo ADD COLUMN numero_padre TEXT;",
+          ]) {
+            try {
+              await db.execute(col);
+            } catch (_) {}
+          }
+        }
+      },
     );
   }
 
@@ -99,6 +116,38 @@ class LocalSqliteService {
         );
       }
     });
+  }
+
+  Future<void> insertarOActualizarAnimalCache(AnimalCache animal) async {
+    await init();
+    final nowIso = DateTime.now().toIso8601String();
+    if (kIsWeb || _db == null) {
+      _webPadronFallback.removeWhere(
+        (e) =>
+            e.idAnimal == animal.idAnimal ||
+            e.numeroIdentificador == animal.numeroIdentificador,
+      );
+      _webPadronFallback.add(animal);
+      return;
+    }
+    await _db!.insert(
+      'cache_padron_activo',
+      animal.toSqlMap(nowIso),
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  Future<void> eliminarAnimalDePadronActivo(String idAnimal) async {
+    await init();
+    if (kIsWeb || _db == null) {
+      _webPadronFallback.removeWhere((e) => e.idAnimal == idAnimal);
+      return;
+    }
+    await _db!.delete(
+      'cache_padron_activo',
+      where: 'id_animal = ?',
+      whereArgs: [idAnimal],
+    );
   }
 
   Future<List<AnimalCache>> leerPadronActivo() async {

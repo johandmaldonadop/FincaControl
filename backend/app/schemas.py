@@ -58,6 +58,7 @@ class CrearRazaRequest(BaseModel):
 
 
 class CrearAnimalRequest(BaseModel):
+    id_animal: Optional[str] = None
     numero_identificador: str
     hierro: Optional[str] = None
     nombre_alias: str
@@ -108,6 +109,7 @@ class SanidadCampoRequest(BaseModel):
 
 
 class DatosCriaParto(BaseModel):
+    id_animal: Optional[str] = None
     numero_identificador: str
     hierro: Optional[str] = None
     nombre_alias: str

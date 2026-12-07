@@ -89,6 +89,10 @@ class FincaRepository {
           base.where((a) => _retirosActivosSet.contains(a.numeroIdentificador));
     } else if (filtroChip == 'PRENADAS') {
       base = base.where((a) => a.estaPrenada);
+    } else if (filtroChip == 'MACHOS') {
+      base = base.where((a) => a.sexo == 'Macho');
+    } else if (filtroChip == 'CRIAS_LEVANTE') {
+      base = base.where((a) => a.esCriaOLevante);
     }
 
     final clean = query.trim().replaceAll('#', '');
@@ -108,6 +112,7 @@ class FincaRepository {
     final res = base.where((a) {
       return a.numeroIdentificador.toLowerCase().contains(qLower) ||
           a.nombreAlias.toLowerCase().contains(qLower) ||
+          a.hierro.toLowerCase().contains(qLower) ||
           a.nombreRaza.toLowerCase().contains(qLower) ||
           a.condicionFisiologica.toLowerCase().contains(qLower);
     }).toList()
@@ -118,6 +123,11 @@ class FincaRepository {
   bool animalEnRetiroO1(String numeroIdentificador) {
     return _retirosActivosSet
         .contains(numeroIdentificador.trim().replaceAll('#', ''));
+  }
+
+  AnimalCache? obtenerAnimalPorNumeroO1(String numeroIdentificador) {
+    return _mapaPadronPorNumero[
+        numeroIdentificador.trim().replaceAll('#', '')];
   }
 
   // --- Lectura y escritura de cachés locales en SQLite ---
@@ -223,29 +233,172 @@ class FincaRepository {
     );
   }
 
+  Future<List<VentaCanalRegistro>> leerVentasCanalCacheadas() async {
+    final raw = await localDb.leerReferenciaJson('VENTAS_CANAL_CACHE');
+    if (raw == null || raw.isEmpty) return [];
+    final list = jsonDecode(raw) as List<dynamic>;
+    return list
+        .map((e) => VentaCanalRegistro.fromJson(e as Map<String, dynamic>))
+        .toList();
+  }
+
+  Future<void> guardarVentasCanalCache(List<VentaCanalRegistro> ventas) async {
+    await localDb.guardarReferenciaJson(
+      'VENTAS_CANAL_CACHE',
+      ventas.map((v) => v.toJson()).toList(),
+    );
+  }
+
+  Future<double?> leerLitrosTanqueCache() async {
+    final raw = await localDb.leerReferenciaJson('TANQUE_LOCAL_LITROS');
+    if (raw == null || raw.isEmpty) return null;
+    final decoded = jsonDecode(raw);
+    if (decoded is Map<String, dynamic>) {
+      return (decoded['litros_disponibles'] as num?)?.toDouble();
+    }
+    return null;
+  }
+
+  Future<void> guardarLitrosTanqueCache(double litros) async {
+    final clean = litros < 0 ? 0.0 : double.parse(litros.toStringAsFixed(2));
+    await localDb.guardarReferenciaJson('TANQUE_LOCAL_LITROS', {
+      'litros_disponibles': clean,
+    });
+  }
+
+  Future<List<EventoSanitarioItem>> leerSanidadCacheada() async {
+    final raw = await localDb.leerReferenciaJson('SANIDAD_HIST_CACHE');
+    if (raw == null || raw.isEmpty) return [];
+    final list = jsonDecode(raw) as List<dynamic>;
+    return list
+        .map((e) => EventoSanitarioItem.fromJson(e as Map<String, dynamic>))
+        .toList();
+  }
+
+  Future<void> guardarSanidadCache(List<EventoSanitarioItem> items) async {
+    await localDb.guardarReferenciaJson(
+      'SANIDAD_HIST_CACHE',
+      items.map((e) => e.toJson()).toList(),
+    );
+  }
+
+  Future<List<RegistroOrdenoItem>> leerOrdenosCacheados() async {
+    final raw = await localDb.leerReferenciaJson('ORDENOS_HIST_CACHE');
+    if (raw == null || raw.isEmpty) return [];
+    final list = jsonDecode(raw) as List<dynamic>;
+    return list
+        .map((e) => RegistroOrdenoItem.fromJson(e as Map<String, dynamic>))
+        .toList();
+  }
+
+  Future<void> guardarOrdenosCache(List<RegistroOrdenoItem> items) async {
+    await localDb.guardarReferenciaJson(
+      'ORDENOS_HIST_CACHE',
+      items.map((e) => e.toJson()).toList(),
+    );
+  }
+
+  Future<List<VentaLecheRegistro>> leerVentasLecheCacheadas() async {
+    final raw = await localDb.leerReferenciaJson('VENTAS_LECHE_CACHE');
+    if (raw == null || raw.isEmpty) return [];
+    final list = jsonDecode(raw) as List<dynamic>;
+    return list
+        .map((e) => VentaLecheRegistro.fromJson(e as Map<String, dynamic>))
+        .toList();
+  }
+
+  Future<void> guardarVentasLecheCache(List<VentaLecheRegistro> items) async {
+    await localDb.guardarReferenciaJson(
+      'VENTAS_LECHE_CACHE',
+      items.map((e) => e.toJson()).toList(),
+    );
+  }
+
+  Future<List<RegistroPesajeItem>> leerPesajesCacheados() async {
+    final raw = await localDb.leerReferenciaJson('PESAJES_HIST_CACHE');
+    if (raw == null || raw.isEmpty) return [];
+    final list = jsonDecode(raw) as List<dynamic>;
+    return list
+        .map((e) => RegistroPesajeItem.fromJson(e as Map<String, dynamic>))
+        .toList();
+  }
+
+  Future<void> guardarPesajesCache(List<RegistroPesajeItem> items) async {
+    await localDb.guardarReferenciaJson(
+      'PESAJES_HIST_CACHE',
+      items.map((e) => e.toJson()).toList(),
+    );
+  }
+
+  Future<List<EventoReproductivoItem>> leerReproduccionCacheada() async {
+    final raw = await localDb.leerReferenciaJson('REPRODUCCION_HIST_CACHE');
+    if (raw == null || raw.isEmpty) return [];
+    final list = jsonDecode(raw) as List<dynamic>;
+    return list
+        .map((e) => EventoReproductivoItem.fromJson(e as Map<String, dynamic>))
+        .toList();
+  }
+
+  Future<void> guardarReproduccionCache(
+    List<EventoReproductivoItem> items,
+  ) async {
+    await localDb.guardarReferenciaJson(
+      'REPRODUCCION_HIST_CACHE',
+      items.map((e) => e.toJson()).toList(),
+    );
+  }
+
   Future<ResumenEjecutivoAdmin> construirResumenLocalActual() async {
     final cfg = await leerConfiguracionCacheada();
     final previo = await leerResumenAdminCacheado();
+    final ventasCanalLocal = await leerVentasCanalCacheadas();
+    final litrosTanqueLocal = await leerLitrosTanqueCache();
+    final ordenosLocal = await leerOrdenosCacheados();
     final hoyPrefijo = DateTime.now().toIso8601String().substring(0, 10);
 
-    double litrosColaHoy = 0.0;
-    for (final op in _colaFifo) {
-      if (op.tipoOperacion == 'ORDENO') {
-        final fh = op.payload['fecha_hora']?.toString() ?? '';
-        final numAnimal =
-            op.payload['numero_identificador']?.toString() ?? '';
-        final litros = (op.payload['cantidad_litros'] as num?)?.toDouble() ?? 0.0;
-        if (fh.startsWith(hoyPrefijo) && !animalEnRetiroO1(numAnimal)) {
-          litrosColaHoy += litros;
-        }
+    double ordenadoAptoHoy = 0.0;
+    for (final o in ordenosLocal) {
+      if (o.fechaHora.startsWith(hoyPrefijo) && !o.esDescarte) {
+        ordenadoAptoHoy += o.cantidadLitros;
       }
     }
 
-    return ResumenEjecutivoAdmin.desdeEstadoLocal(
+    double ingresosPendientes = 0.0;
+    for (final op in _colaFifo) {
+      if (op.tipoOperacion == 'VENTA_CANAL') {
+        final pv = (op.payload['peso_vivo_kg'] as num?)?.toDouble() ?? 0.0;
+        final pk = (op.payload['precio_kg'] as num?)?.toDouble() ?? 0.0;
+        ingresosPendientes += double.parse((pv * pk).toStringAsFixed(2));
+      } else if (op.tipoOperacion == 'VENTA_LECHE') {
+        final lv = (op.payload['litros_vendidos'] as num?)?.toDouble() ?? 0.0;
+        final pu =
+            (op.payload['precio_unitario_litro'] as num?)?.toDouble() ?? 0.0;
+        ingresosPendientes += double.parse((lv * pu).toStringAsFixed(2));
+      }
+    }
+
+    final baseResumen = ResumenEjecutivoAdmin.desdeEstadoLocal(
       cfg: cfg,
       padron: listaPadronMemoria,
-      litrosOrdenadosColaHoy: litrosColaHoy,
+      litrosOrdenadosColaHoy: 0.0,
+      ventasCanalLocalCount: ventasCanalLocal.length,
+      ingresosCanalPendientesUsd: ingresosPendientes,
       previoCacheado: previo,
+    );
+
+    return ResumenEjecutivoAdmin(
+      lecheEnTanqueLitros:
+          litrosTanqueLocal ?? baseResumen.lecheEnTanqueLitros,
+      capacidadTanqueLitros: cfg.capacidadTanqueLitros,
+      ordenadoHoyLitros: ordenadoAptoHoy > baseResumen.ordenadoHoyLitros
+          ? ordenadoAptoHoy
+          : baseResumen.ordenadoHoyLitros,
+      rebanoActivoTotal: baseResumen.rebanoActivoTotal,
+      hembrasPrenadas: baseResumen.hembrasPrenadas,
+      beneficiadosEnCanal: baseResumen.beneficiadosEnCanal,
+      animalesEnRetiroSanitario: baseResumen.animalesEnRetiroSanitario,
+      utilidadEnCajaUsd: baseResumen.utilidadEnCajaUsd,
+      alertas: baseResumen.alertas,
     );
   }
 
@@ -875,6 +1028,66 @@ class FincaRepository {
             );
             await localDb.eliminarDeCola(op.claveEnvioOrigen);
             subidos++;
+          case 'CREAR_ANIMAL':
+            try {
+              await api.crearAnimalManual(
+                idAnimal: op.payload['id_animal']?.toString(),
+                numeroIdentificador:
+                    op.payload['numero_identificador']?.toString() ?? '',
+                hierro: op.payload['hierro']?.toString() ?? '',
+                nombreAlias: op.payload['nombre_alias']?.toString() ?? '',
+                sexo: op.payload['sexo']?.toString() ?? 'Hembra',
+                idRaza: op.payload['id_raza']?.toString() ?? '',
+                proposito:
+                    op.payload['proposito']?.toString() ?? 'Doble Propósito',
+                condicionFisiologica:
+                    op.payload['condicion_fisiologica']?.toString() ?? '',
+                estaPrenada: op.payload['esta_prenada'] == true,
+                numeroMadre: op.payload['numero_madre']?.toString(),
+                numeroPadre: op.payload['numero_padre']?.toString(),
+                pesoActualKg:
+                    (op.payload['peso_actual_kg'] as num?)?.toDouble() ?? 0.0,
+              );
+            } on ApiException catch (e) {
+              if (e.statusCode != 409) rethrow;
+            }
+            await localDb.eliminarDeCola(op.claveEnvioOrigen);
+            subidos++;
+          case 'VENTA_CANAL':
+            try {
+              await api.registrarVentaCanal(
+                idAnimal: op.payload['id_animal']?.toString() ?? '',
+                numeroIdentificador:
+                    op.payload['numero_identificador']?.toString() ?? '',
+                fechaBeneficio:
+                    op.payload['fecha_beneficio']?.toString() ?? '',
+                pesoVivoKg:
+                    (op.payload['peso_vivo_kg'] as num?)?.toDouble() ?? 0.0,
+                rendimientoCanalPct:
+                    (op.payload['rendimiento_canal_pct'] as num?)?.toDouble() ??
+                        53.0,
+                precioKg: (op.payload['precio_kg'] as num?)?.toDouble() ?? 0.0,
+                compradorMatadero:
+                    op.payload['comprador_matadero']?.toString() ?? '',
+              );
+            } on ApiException catch (e) {
+              if (e.statusCode != 404) rethrow;
+            }
+            await localDb.eliminarDeCola(op.claveEnvioOrigen);
+            subidos++;
+          case 'VENTA_LECHE':
+            await api.registrarVentaLeche(
+              fechaDespacho: op.payload['fecha_despacho']?.toString() ?? '',
+              litrosVendidos:
+                  (op.payload['litros_vendidos'] as num?)?.toDouble() ?? 0.0,
+              precioUnitarioLitro:
+                  (op.payload['precio_unitario_litro'] as num?)?.toDouble() ??
+                      0.0,
+              compradorDestino:
+                  op.payload['comprador_destino']?.toString() ?? '',
+            );
+            await localDb.eliminarDeCola(op.claveEnvioOrigen);
+            subidos++;
           case 'ORDENO':
           case 'PESAJE':
           case 'SANIDAD':
@@ -933,5 +1146,802 @@ class FincaRepository {
       'RESUMEN_ADMIN_CACHE',
       resumen.toJson(),
     );
+  }
+
+  // --- Operaciones del Módulo 2: Censo Bovino, Hoja de Vida y Venta en Canal ---
+
+  Future<(AnimalCache, bool)> crearAnimalLocalYRemoto({
+    required String numeroIdentificador,
+    required String hierro,
+    required String nombreAlias,
+    required String sexo,
+    required RazaBovina raza,
+    required String proposito,
+    required String condicionFisiologica,
+    required bool estaPrenada,
+    String? numeroMadre,
+    String? numeroPadre,
+    required double pesoActualKg,
+    required bool permitirRed,
+  }) async {
+    final numClean = numeroIdentificador.trim().replaceAll('#', '');
+    if (numClean.isEmpty) {
+      throw const ApiException('Ingresa el Número Identificador del animal.');
+    }
+
+    final duplicado = _mapaPadronPorNumero[numClean];
+    if (duplicado != null) {
+      throw ApiException(
+        'El N° Identificador #$numClean ya está en uso en el rebaño activo por "${duplicado.nombreAlias}".',
+      );
+    }
+
+    final madreClean = numeroMadre?.trim().replaceAll('#', '');
+    final padreClean = numeroPadre?.trim().replaceAll('#', '');
+    if ((madreClean != null && madreClean == numClean) ||
+        (padreClean != null && padreClean == numClean)) {
+      throw const ApiException(
+        'Un animal no puede tener su propio N° Identificador como Madre o Padre.',
+      );
+    }
+
+    final cfg = await leerConfiguracionCacheada();
+    final hierroFinal = hierro.trim().isEmpty
+        ? (cfg.hierroOficial.isEmpty ? 'Hierro Oficial' : cfg.hierroOficial)
+        : hierro.trim();
+    final prenadaNormalizada = ReglasZootecnicas.normalizarPrenez(
+      sexo: sexo,
+      condicion: condicionFisiologica,
+      valorSolicitado: estaPrenada,
+    );
+
+    final idAnimal = 'ani-${_uuid.v4()}';
+    final nuevo = AnimalCache(
+      idAnimal: idAnimal,
+      numeroIdentificador: numClean,
+      hierro: hierroFinal,
+      nombreAlias: nombreAlias.trim(),
+      sexo: sexo,
+      idRaza: raza.idRaza,
+      nombreRaza: raza.nombreRaza,
+      proposito: proposito,
+      condicionFisiologica: condicionFisiologica,
+      estaPrenada: prenadaNormalizada,
+      ultimoPesoKg: pesoActualKg,
+      numeroMadre: (madreClean != null && madreClean.isNotEmpty)
+          ? madreClean
+          : null,
+      numeroPadre: (padreClean != null && padreClean.isNotEmpty)
+          ? padreClean
+          : null,
+      enRetiroLeche: false,
+      enRetiroCarne: false,
+    );
+
+    await localDb.insertarOActualizarAnimalCache(nuevo);
+    _mapaPadronPorNumero[numClean] = nuevo;
+
+    await encolarOperacionPendiente(
+      tipoOperacion: 'CREAR_ANIMAL',
+      endpointDestino: '/api/v1/animales',
+      payload: {
+        'id_animal': idAnimal,
+        'numero_identificador': numClean,
+        'hierro': hierroFinal,
+        'nombre_alias': nuevo.nombreAlias,
+        'sexo': sexo,
+        'id_raza': raza.idRaza,
+        'proposito': proposito,
+        'condicion_fisiologica': condicionFisiologica,
+        'esta_prenada': prenadaNormalizada,
+        'numero_madre': nuevo.numeroMadre,
+        'numero_padre': nuevo.numeroPadre,
+        'peso_actual_kg': pesoActualKg,
+      },
+    );
+
+    if (permitirRed && await api.verificarSaludServidor()) {
+      await sincronizarColaFifo();
+      return (nuevo, true);
+    }
+    return (nuevo, false);
+  }
+
+  Future<HojaVidaAnimal> obtenerHojaVidaCompleta(
+    AnimalCache base, {
+    required bool permitirRed,
+  }) async {
+    if (permitirRed && await api.verificarSaludServidor()) {
+      try {
+        await _asegurarTokenValidoParaSincronizar();
+        return await api.obtenerHojaVidaAnimal(base.idAnimal);
+      } catch (_) {
+        try {
+          return await api.obtenerHojaVidaAnimal(base.numeroIdentificador);
+        } catch (_) {}
+      }
+    }
+
+    // Construcción completa en Modo Local (O(1) para genealogía + eventos en cola)
+    final madre = base.numeroMadre != null
+        ? _mapaPadronPorNumero[base.numeroMadre!]
+        : null;
+    final padre = base.numeroPadre != null
+        ? _mapaPadronPorNumero[base.numeroPadre!]
+        : null;
+
+    final ordenosLocal = <Map<String, dynamic>>[];
+    final pesajesLocal = <Map<String, dynamic>>[];
+    final sanidadLocal = <Map<String, dynamic>>[];
+    final reproLocal = <Map<String, dynamic>>[];
+
+    for (final op in _colaFifo) {
+      final p = op.payload;
+      final numRef = p['numero_identificador']?.toString() ??
+          p['numero_hembra']?.toString() ??
+          '';
+      if (numRef.replaceAll('#', '') != base.numeroIdentificador) continue;
+
+      if (op.tipoOperacion == 'ORDENO') {
+        ordenosLocal.add({
+          'fecha_hora': p['fecha_hora'],
+          'jornada': p['jornada'],
+          'cantidad_litros': p['cantidad_litros'],
+          'es_descarte': base.enRetiroLeche,
+          'pendiente_sync': true,
+        });
+      } else if (op.tipoOperacion == 'PESAJE') {
+        pesajesLocal.add({
+          'fecha_pesaje': p['fecha_pesaje'],
+          'peso_kg': p['peso_kg'],
+          'pendiente_sync': true,
+        });
+      } else if (op.tipoOperacion == 'SANIDAD') {
+        sanidadLocal.add({
+          'fecha_aplicacion': p['fecha_aplicacion'],
+          'producto_usado': p['producto_usado'],
+          'pendiente_sync': true,
+        });
+      } else if (op.tipoOperacion == 'REPRODUCCION') {
+        reproLocal.add({
+          'fecha_evento': p['fecha_evento'],
+          'tipo_evento': p['tipo_evento'],
+          'resultado': p['resultado'],
+          'pendiente_sync': true,
+        });
+      }
+    }
+
+    return HojaVidaAnimal(
+      animal: base,
+      nombreMadre: madre?.nombreAlias,
+      nombrePadre: padre?.nombreAlias,
+      historialOrdenos: ordenosLocal,
+      historialPesajes: pesajesLocal,
+      historialSanitario: sanidadLocal,
+      historialReproductivo: reproLocal,
+      desdeServidorEnVivo: false,
+    );
+  }
+
+  Future<(VentaCanalRegistro, bool)> registrarVentaCanalLocalYRemota({
+    required AnimalCache animal,
+    required String fechaBeneficio,
+    required double pesoVivoKg,
+    required double rendimientoCanalPct,
+    required double precioKg,
+    required String compradorMatadero,
+    required bool permitirRed,
+  }) async {
+    final fechaIso = fechaBeneficio.trim().substring(0, 10);
+    if (animal.enRetiroCarne ||
+        (animal.retiroCarneHasta != null &&
+            animal.retiroCarneHasta!.isNotEmpty &&
+            animal.retiroCarneHasta!.compareTo(fechaIso) >= 0)) {
+      throw ApiException(
+        'PROHIBIDO EL BENEFICIO SANITARIO: #${animal.numeroIdentificador} (${animal.nombreAlias}) tiene retiro de carne vigente hasta ${animal.retiroCarneHasta ?? "nuevo aviso"}.',
+      );
+    }
+
+    final pesoCanal =
+        double.parse((pesoVivoKg * (rendimientoCanalPct / 100.0)).toStringAsFixed(2));
+    final montoTotal =
+        double.parse((pesoVivoKg * precioKg).toStringAsFixed(2));
+
+    final registro = VentaCanalRegistro(
+      idVentaCanal: 'vca-${_uuid.v4()}',
+      idAnimal: animal.idAnimal,
+      idNumeroLiberado: animal.numeroIdentificador,
+      nombreAlias: animal.nombreAlias,
+      hierro: animal.hierro,
+      fechaBeneficio: fechaIso,
+      pesoVivoKg: pesoVivoKg,
+      rendimientoCanalPct: rendimientoCanalPct,
+      pesoCanalKg: pesoCanal,
+      precioKg: precioKg,
+      montoTotal: montoTotal,
+      compradorMatadero: compradorMatadero.trim(),
+    );
+
+    // 1. Desincorpora del padrón activo y libera inmediatamente su N° Identificador en O(1)
+    await localDb.eliminarAnimalDePadronActivo(animal.idAnimal);
+    _mapaPadronPorNumero.remove(animal.numeroIdentificador);
+    _retirosActivosSet.remove(animal.numeroIdentificador);
+
+    // 2. Guarda en historial local de ventas en canal
+    final previas = await leerVentasCanalCacheadas();
+    final actualizadas = [registro, ...previas];
+    await guardarVentasCanalCache(actualizadas);
+
+    // 3. Encola para sincronización FIFO con SQLite Cloud
+    await encolarOperacionPendiente(
+      tipoOperacion: 'VENTA_CANAL',
+      endpointDestino: '/api/v1/ventas/canal',
+      payload: {
+        'id_animal': animal.idAnimal,
+        'numero_identificador': animal.numeroIdentificador,
+        'fecha_beneficio': fechaIso,
+        'peso_vivo_kg': pesoVivoKg,
+        'rendimiento_canal_pct': rendimientoCanalPct,
+        'precio_kg': precioKg,
+        'comprador_matadero': registro.compradorMatadero,
+      },
+    );
+
+    if (permitirRed && await api.verificarSaludServidor()) {
+      await sincronizarColaFifo();
+      return (registro, true);
+    }
+    return (registro, false);
+  }
+
+  // --- Operaciones del Sprint 3: Sanidad (Módulo 4) + Ordeño/Tanque y Pesaje/GDP (Módulo 3) ---
+
+  Future<(List<EventoSanitarioItem>, bool)> registrarSanidadLocalYRemota({
+    required List<AnimalCache> animalesTratados,
+    required String tipoEvento,
+    required String productoUsado,
+    required int diasRetiroLeche,
+    required int diasRetiroCarne,
+    required String fechaAplicacionIso,
+    String? dosisVia,
+    String? responsableSanitario,
+    required bool permitirRed,
+  }) async {
+    if (animalesTratados.isEmpty) {
+      throw const ApiException('Selecciona al menos un animal para el evento sanitario.');
+    }
+
+    final fechaBase = DateTime.tryParse(fechaAplicacionIso.substring(0, 10)) ??
+        DateTime.now();
+    final fApIso = fechaBase.toIso8601String().substring(0, 10);
+    final fFinLeche = fechaBase
+        .add(Duration(days: diasRetiroLeche))
+        .toIso8601String()
+        .substring(0, 10);
+    final fFinCarne = fechaBase
+        .add(Duration(days: diasRetiroCarne))
+        .toIso8601String()
+        .substring(0, 10);
+    final hoyIso = DateTime.now().toIso8601String().substring(0, 10);
+
+    final creados = <EventoSanitarioItem>[];
+    final idEv = 'san-${_uuid.v4()}';
+
+    for (final a in animalesTratados) {
+      final nuevoFinLeche = diasRetiroLeche > 0
+          ? ((a.retiroLecheHasta != null &&
+                  a.retiroLecheHasta!.compareTo(fFinLeche) > 0)
+              ? a.retiroLecheHasta!
+              : fFinLeche)
+          : a.retiroLecheHasta;
+      final nuevoFinCarne = diasRetiroCarne > 0
+          ? ((a.retiroCarneHasta != null &&
+                  a.retiroCarneHasta!.compareTo(fFinCarne) > 0)
+              ? a.retiroCarneHasta!
+              : fFinCarne)
+          : a.retiroCarneHasta;
+
+      final actLeche =
+          nuevoFinLeche != null && nuevoFinLeche.compareTo(hoyIso) >= 0;
+      final actCarne =
+          nuevoFinCarne != null && nuevoFinCarne.compareTo(hoyIso) >= 0;
+
+      final actualizado = a.copyWith(
+        retiroLecheHasta: nuevoFinLeche,
+        retiroCarneHasta: nuevoFinCarne,
+        enRetiroLeche: actLeche,
+        enRetiroCarne: actCarne,
+      );
+
+      await localDb.insertarOActualizarAnimalCache(actualizado);
+      _mapaPadronPorNumero[actualizado.numeroIdentificador] = actualizado;
+      if (actualizado.tieneRetiroActivo) {
+        _retirosActivosSet.add(actualizado.numeroIdentificador);
+      }
+
+      creados.add(
+        EventoSanitarioItem(
+          idEventoSanitario: idEv,
+          numeroIdentificador: a.numeroIdentificador,
+          nombreAlias: a.nombreAlias,
+          tipoEvento: tipoEvento,
+          productoUsado: productoUsado.trim(),
+          diasRetiroLeche: diasRetiroLeche,
+          diasRetiroCarne: diasRetiroCarne,
+          fechaAplicacion: fApIso,
+          fechaFinRetiroLeche: fFinLeche,
+          fechaFinRetiroCarne: fFinCarne,
+          dosisVia: dosisVia?.trim(),
+          responsableSanitario: responsableSanitario?.trim(),
+          pendienteSync: true,
+        ),
+      );
+    }
+
+    final previos = await leerSanidadCacheada();
+    await guardarSanidadCache([...creados, ...previos]);
+
+    await encolarOperacionPendiente(
+      tipoOperacion: 'SANIDAD',
+      endpointDestino: '/api/v1/campo/sanidad',
+      payload: {
+        'ids_animales':
+            animalesTratados.map((a) => a.numeroIdentificador).toList(),
+        'tipo_evento': tipoEvento,
+        'producto_usado': productoUsado.trim(),
+        'dias_retiro_leche': diasRetiroLeche,
+        'dias_retiro_carne': diasRetiroCarne,
+        'fecha_aplicacion': fApIso,
+        'dosis_via': (dosisVia != null && dosisVia.trim().isNotEmpty)
+            ? dosisVia.trim()
+            : null,
+        'responsable_sanitario': (responsableSanitario != null &&
+                responsableSanitario.trim().isNotEmpty)
+            ? responsableSanitario.trim()
+            : null,
+      },
+    );
+
+    if (permitirRed && await api.verificarSaludServidor()) {
+      await sincronizarColaFifo();
+      return (creados, true);
+    }
+    return (creados, false);
+  }
+
+  Future<(RegistroOrdenoItem, bool)> registrarOrdenoIndividualLocalYRemoto({
+    required AnimalCache animal,
+    required String jornada,
+    required double cantidadLitros,
+    String? nombreAutor,
+    required bool permitirRed,
+  }) async {
+    final actual =
+        _mapaPadronPorNumero[animal.numeroIdentificador] ?? animal;
+    final hoyIso = DateTime.now().toIso8601String();
+    final fechaCorta = hoyIso.substring(0, 10);
+    final enRetiroLeche = actual.enRetiroLeche ||
+        (actual.retiroLecheHasta != null &&
+            actual.retiroLecheHasta!.isNotEmpty &&
+            actual.retiroLecheHasta!.compareTo(fechaCorta) >= 0);
+
+    final item = RegistroOrdenoItem(
+      idOrdeno: 'ord-${_uuid.v4()}',
+      numeroIdentificador: actual.numeroIdentificador,
+      nombreAlias: actual.nombreAlias,
+      fechaHora: hoyIso,
+      jornada: jornada,
+      cantidadLitros: cantidadLitros,
+      esDescarte: enRetiroLeche,
+      nombreUsuario: nombreAutor,
+      pendienteSync: true,
+    );
+
+    if (!enRetiroLeche) {
+      final stockPrevio = await leerLitrosTanqueCache() ??
+          (await leerResumenAdminCacheado())?.lecheEnTanqueLitros ??
+          0.0;
+      await guardarLitrosTanqueCache(stockPrevio + cantidadLitros);
+    }
+
+    final previos = await leerOrdenosCacheados();
+    await guardarOrdenosCache([item, ...previos]);
+
+    await encolarOperacionPendiente(
+      tipoOperacion: 'ORDENO',
+      endpointDestino: '/api/v1/campo/ordenos',
+      payload: {
+        'numero_identificador': actual.numeroIdentificador,
+        'fecha_hora': hoyIso,
+        'jornada': jornada,
+        'cantidad_litros': cantidadLitros,
+      },
+    );
+
+    if (permitirRed && await api.verificarSaludServidor()) {
+      await sincronizarColaFifo();
+      return (item, true);
+    }
+    return (item, false);
+  }
+
+  Future<(int, double, double, bool)> registrarOrdenoLoteLocalYRemoto({
+    required Map<AnimalCache, double> litrosPorVaca,
+    required String jornada,
+    String? nombreAutor,
+    required bool permitirRed,
+  }) async {
+    int procesadas = 0;
+    double litrosAptos = 0.0;
+    double litrosDescarte = 0.0;
+    final hoyIso = DateTime.now().toIso8601String();
+    final fechaCorta = hoyIso.substring(0, 10);
+    final nuevosItems = <RegistroOrdenoItem>[];
+
+    for (final entry in litrosPorVaca.entries) {
+      final litros = entry.value;
+      if (litros <= 0) continue;
+      final actual =
+          _mapaPadronPorNumero[entry.key.numeroIdentificador] ?? entry.key;
+      final enRetiro = actual.enRetiroLeche ||
+          (actual.retiroLecheHasta != null &&
+              actual.retiroLecheHasta!.isNotEmpty &&
+              actual.retiroLecheHasta!.compareTo(fechaCorta) >= 0);
+
+      nuevosItems.add(
+        RegistroOrdenoItem(
+          idOrdeno: 'ord-${_uuid.v4()}',
+          numeroIdentificador: actual.numeroIdentificador,
+          nombreAlias: actual.nombreAlias,
+          fechaHora: hoyIso,
+          jornada: jornada,
+          cantidadLitros: litros,
+          esDescarte: enRetiro,
+          nombreUsuario: nombreAutor,
+          pendienteSync: true,
+        ),
+      );
+
+      if (enRetiro) {
+        litrosDescarte += litros;
+      } else {
+        litrosAptos += litros;
+      }
+      procesadas++;
+
+      await encolarOperacionPendiente(
+        tipoOperacion: 'ORDENO',
+        endpointDestino: '/api/v1/campo/ordenos',
+        payload: {
+          'numero_identificador': actual.numeroIdentificador,
+          'fecha_hora': hoyIso,
+          'jornada': jornada,
+          'cantidad_litros': litros,
+        },
+      );
+    }
+
+    if (procesadas == 0) {
+      throw const ApiException(
+        'Ingresa los litros de al menos una vaca en la planilla.',
+      );
+    }
+
+    if (litrosAptos > 0) {
+      final stockPrevio = await leerLitrosTanqueCache() ??
+          (await leerResumenAdminCacheado())?.lecheEnTanqueLitros ??
+          0.0;
+      await guardarLitrosTanqueCache(stockPrevio + litrosAptos);
+    }
+
+    final previos = await leerOrdenosCacheados();
+    await guardarOrdenosCache([...nuevosItems, ...previos]);
+
+    if (permitirRed && await api.verificarSaludServidor()) {
+      await sincronizarColaFifo();
+      return (procesadas, litrosAptos, litrosDescarte, true);
+    }
+    return (procesadas, litrosAptos, litrosDescarte, false);
+  }
+
+  Future<(VentaLecheRegistro, bool)> registrarVentaLecheLocalYRemota({
+    required String fechaDespachoIso,
+    required double litrosVendidos,
+    required double precioUnitarioLitro,
+    required String compradorDestino,
+    required bool permitirRed,
+  }) async {
+    final stockActual = await leerLitrosTanqueCache() ??
+        (await leerResumenAdminCacheado())?.lecheEnTanqueLitros ??
+        0.0;
+    if (litrosVendidos > stockActual + 1e-6) {
+      throw ApiException(
+        'Stock insuficiente en tanque: intentas despachar ${litrosVendidos.toStringAsFixed(1)} L pero solo hay ${stockActual.toStringAsFixed(1)} L aptos.',
+      );
+    }
+
+    final fIso = fechaDespachoIso.substring(0, 10);
+    final montoTotal =
+        double.parse((litrosVendidos * precioUnitarioLitro).toStringAsFixed(2));
+    final venta = VentaLecheRegistro(
+      idVentaLeche: 'vle-${_uuid.v4()}',
+      fechaDespacho: fIso,
+      litrosVendidos: litrosVendidos,
+      precioUnitarioLitro: precioUnitarioLitro,
+      montoTotal: montoTotal,
+      compradorDestino: compradorDestino.trim(),
+      pendienteSync: true,
+    );
+
+    await guardarLitrosTanqueCache(stockActual - litrosVendidos);
+    final previas = await leerVentasLecheCacheadas();
+    await guardarVentasLecheCache([venta, ...previas]);
+
+    await encolarOperacionPendiente(
+      tipoOperacion: 'VENTA_LECHE',
+      endpointDestino: '/api/v1/ventas/leche',
+      payload: {
+        'fecha_despacho': fIso,
+        'litros_vendidos': litrosVendidos,
+        'precio_unitario_litro': precioUnitarioLitro,
+        'comprador_destino': venta.compradorDestino,
+      },
+    );
+
+    if (permitirRed && await api.verificarSaludServidor()) {
+      await sincronizarColaFifo();
+      return (venta, true);
+    }
+    return (venta, false);
+  }
+
+  Future<(RegistroPesajeItem, String?, bool)> registrarPesajeLocalYRemoto({
+    required AnimalCache animal,
+    required double nuevoPesoKg,
+    required String fechaPesajeIso,
+    required bool permitirRed,
+  }) async {
+    final actual =
+        _mapaPadronPorNumero[animal.numeroIdentificador] ?? animal;
+    final fIso = fechaPesajeIso.substring(0, 10);
+
+    final (dias, gdp, desempeno, sugerencia) =
+        RegistroPesajeItem.calcularMetricasGdp(
+      pesoActualKg: nuevoPesoKg,
+      pesoPrevioKg: actual.ultimoPesoKg,
+      fechaUltimoPesajeIso: actual.fechaUltimoPesaje,
+      fechaNuevaIso: fIso,
+      condicionActual: actual.condicionFisiologica,
+    );
+
+    final item = RegistroPesajeItem(
+      idPesaje: 'pes-${_uuid.v4()}',
+      numeroIdentificador: actual.numeroIdentificador,
+      nombreAlias: actual.nombreAlias,
+      condicionFisiologica: actual.condicionFisiologica,
+      fechaPesaje: fIso,
+      pesoKg: nuevoPesoKg,
+      pesoPrevioKg: actual.ultimoPesoKg,
+      diasTranscurridos: dias,
+      gdpKgDia: gdp,
+      desempeno: desempeno,
+      pendienteSync: true,
+    );
+
+    final animalActualizado = actual.copyWith(
+      ultimoPesoKg: nuevoPesoKg,
+      fechaUltimoPesaje: fIso,
+    );
+    await localDb.insertarOActualizarAnimalCache(animalActualizado);
+    _mapaPadronPorNumero[actual.numeroIdentificador] = animalActualizado;
+
+    final previos = await leerPesajesCacheados();
+    await guardarPesajesCache([item, ...previos]);
+
+    await encolarOperacionPendiente(
+      tipoOperacion: 'PESAJE',
+      endpointDestino: '/api/v1/campo/pesajes',
+      payload: {
+        'numero_identificador': actual.numeroIdentificador,
+        'fecha_pesaje': fIso,
+        'peso_kg': nuevoPesoKg,
+      },
+    );
+
+    if (permitirRed && await api.verificarSaludServidor()) {
+      await sincronizarColaFifo();
+      return (item, sugerencia, true);
+    }
+    return (item, sugerencia, false);
+  }
+
+  // --- Operaciones del Sprint 4: Gestión Reproductiva y Partos con Alta Automática de Cría (Módulo 5) ---
+
+  Future<(EventoReproductivoItem, AnimalCache?, bool)>
+      registrarEventoReproductivoLocalYRemoto({
+    required AnimalCache hembra,
+    required String tipoEvento,
+    AnimalCache? machoReproductor,
+    String? codigoPajuelaToroExterno,
+    required String fechaEventoIso,
+    required String resultado,
+    String? observaciones,
+    DatosCriaDraft? datosCria,
+    String? nombreAutor,
+    required bool permitirRed,
+  }) async {
+    final hembraActual =
+        _mapaPadronPorNumero[hembra.numeroIdentificador] ?? hembra;
+    if (hembraActual.sexo != 'Hembra') {
+      throw const ApiException(
+        'Solo los ejemplares hembra pueden registrar eventos reproductivos.',
+      );
+    }
+    if (!hembraActual.esHembraReproductiva) {
+      throw ApiException(
+        '#${hembraActual.numeroIdentificador} (${hembraActual.nombreAlias}) está en etapa "${hembraActual.condicionFisiologica}". Solo novillas de vientre y vacas adultas pueden registrar eventos reproductivos.',
+      );
+    }
+
+    final cfg = await leerConfiguracionCacheada();
+    final fIso = fechaEventoIso.length >= 10
+        ? fechaEventoIso.substring(0, 10)
+        : DateTime.now().toIso8601String().substring(0, 10);
+
+    String nuevaCondicionMadre = hembraActual.condicionFisiologica;
+    bool nuevaPrenadaMadre = hembraActual.estaPrenada;
+    String? fechaPartoEst;
+    String? fechaSecadoEst;
+    AnimalCache? criaCreada;
+    String? idCriaGenerada;
+
+    final numMachoClean = machoReproductor?.numeroIdentificador.trim();
+    final obsFinal = [
+      if (codigoPajuelaToroExterno != null &&
+          codigoPajuelaToroExterno.trim().isNotEmpty &&
+          machoReproductor == null)
+        'Toro/Pajuela: ${codigoPajuelaToroExterno.trim()}',
+      if (observaciones != null && observaciones.trim().isNotEmpty)
+        observaciones.trim(),
+    ].join(' | ');
+
+    if (tipoEvento == 'Inseminación / Monta' ||
+        tipoEvento == 'Diagnóstico Preñez') {
+      final resLow = resultado.toLowerCase();
+      if (resLow.contains('vacía') || resLow.contains('negativ')) {
+        nuevaPrenadaMadre = false;
+      } else {
+        nuevaPrenadaMadre = true;
+        final (fParto, fSecado, _) =
+            EventoReproductivoItem.proyectarFechasGestacion(
+          fechaServicioIso: fIso,
+          diasGestacionRef: cfg.diasGestacionRef,
+          diasAlertaSecado: cfg.diasAlertaSecado,
+        );
+        fechaPartoEst = fParto;
+        fechaSecadoEst = fSecado;
+      }
+    } else if (tipoEvento == 'Secado') {
+      nuevaCondicionMadre = 'Vaca seca';
+      nuevaPrenadaMadre = true;
+    } else if (tipoEvento == 'Aborto') {
+      nuevaPrenadaMadre = false;
+    } else if (tipoEvento == 'Parto') {
+      if (datosCria == null) {
+        throw const ApiException(
+          'Completa los datos de identificación de la cría para registrar el parto.',
+        );
+      }
+      final numCriaClean =
+          datosCria.numeroIdentificador.trim().replaceAll('#', '');
+      if (numCriaClean.isEmpty) {
+        throw const ApiException(
+          'Ingresa el N° Identificador único para la nueva cría.',
+        );
+      }
+      final dup = _mapaPadronPorNumero[numCriaClean];
+      if (dup != null) {
+        throw ApiException(
+          'El N° Identificador #$numCriaClean ya está ocupado en el censo activo por "${dup.nombreAlias}".',
+        );
+      }
+      if (datosCria.nombreAlias.trim().isEmpty) {
+        throw const ApiException('Ingresa el nombre o alias de la cría.');
+      }
+      if (datosCria.pesoNacerKg <= 0) {
+        throw const ApiException(
+          'Ingresa un peso al nacer válido (mayor a 0 kg).',
+        );
+      }
+
+      idCriaGenerada = datosCria.idAnimal ?? 'ani-${_uuid.v4()}';
+      final hierroCria = datosCria.hierro.trim().isEmpty
+          ? (cfg.hierroOficial.isEmpty
+              ? hembraActual.hierro
+              : cfg.hierroOficial)
+          : datosCria.hierro.trim();
+      final condCria = datosCria.sexo == 'Macho' ? 'Becerro' : 'Becerra';
+
+      criaCreada = AnimalCache(
+        idAnimal: idCriaGenerada,
+        numeroIdentificador: numCriaClean,
+        hierro: hierroCria,
+        nombreAlias: datosCria.nombreAlias.trim(),
+        sexo: datosCria.sexo,
+        idRaza: datosCria.idRaza,
+        nombreRaza: datosCria.nombreRaza,
+        proposito: 'Doble Propósito',
+        condicionFisiologica: condCria,
+        estaPrenada: false,
+        ultimoPesoKg: datosCria.pesoNacerKg,
+        fechaUltimoPesaje: fIso,
+        numeroMadre: hembraActual.numeroIdentificador,
+        numeroPadre: (numMachoClean != null && numMachoClean.isNotEmpty)
+            ? numMachoClean
+            : null,
+        enRetiroLeche: false,
+        enRetiroCarne: false,
+      );
+
+      // 1. Incorpora inmediatamente al becerro/a en el padrón activo local O(1)
+      await localDb.insertarOActualizarAnimalCache(criaCreada);
+      _mapaPadronPorNumero[numCriaClean] = criaCreada;
+
+      // 2. La madre pasa a Vaca parida y queda habilitada de inmediato para ordeño
+      nuevaCondicionMadre = 'Vaca parida';
+      nuevaPrenadaMadre = false;
+    }
+
+    final madreActualizada = hembraActual.copyWith(
+      condicionFisiologica: nuevaCondicionMadre,
+      estaPrenada: nuevaPrenadaMadre,
+    );
+    await localDb.insertarOActualizarAnimalCache(madreActualizada);
+    _mapaPadronPorNumero[hembraActual.numeroIdentificador] = madreActualizada;
+
+    final evento = EventoReproductivoItem(
+      idEventoReproductivo: 'rep-${_uuid.v4()}',
+      numeroHembra: hembraActual.numeroIdentificador,
+      nombreHembra: hembraActual.nombreAlias,
+      tipoEvento: tipoEvento,
+      numeroMacho: numMachoClean,
+      nombreMacho: machoReproductor?.nombreAlias,
+      fechaEvento: fIso,
+      resultado: resultado.trim(),
+      fechaEstimadaParto: fechaPartoEst,
+      fechaAlertaSecado: fechaSecadoEst,
+      numeroCria: criaCreada?.numeroIdentificador,
+      observaciones: obsFinal.isEmpty ? null : obsFinal,
+      nombreUsuario: nombreAutor,
+      pendienteSync: true,
+    );
+
+    final previos = await leerReproduccionCacheada();
+    await guardarReproduccionCache([evento, ...previos]);
+
+    await encolarOperacionPendiente(
+      tipoOperacion: 'REPRODUCCION',
+      endpointDestino: '/api/v1/campo/reproduccion',
+      payload: {
+        'id_hembra': hembraActual.idAnimal,
+        'numero_hembra': hembraActual.numeroIdentificador,
+        'tipo_evento': tipoEvento,
+        if (machoReproductor != null) 'id_macho': machoReproductor.idAnimal,
+        if (numMachoClean != null && numMachoClean.isNotEmpty)
+          'numero_macho': numMachoClean,
+        'fecha_evento': fIso,
+        'resultado': evento.resultado,
+        if (obsFinal.isNotEmpty) 'observaciones': obsFinal,
+        if (datosCria != null && idCriaGenerada != null)
+          'datos_cria': datosCria.toApiPayload(idGenerado: idCriaGenerada),
+      },
+    );
+
+    if (permitirRed && await api.verificarSaludServidor()) {
+      await sincronizarColaFifo();
+      return (evento, criaCreada, true);
+    }
+    return (evento, criaCreada, false);
   }
 }

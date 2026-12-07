@@ -274,6 +274,183 @@ class ApiService {
     return RazaBovina.fromJson(data['raza'] as Map<String, dynamic>);
   }
 
+  Future<void> crearAnimalManual({
+    String? idAnimal,
+    required String numeroIdentificador,
+    required String hierro,
+    required String nombreAlias,
+    required String sexo,
+    required String idRaza,
+    required String proposito,
+    required String condicionFisiologica,
+    required bool estaPrenada,
+    String? numeroMadre,
+    String? numeroPadre,
+    required double pesoActualKg,
+  }) async {
+    final res = await http
+        .post(
+          Uri.parse('$_baseUrl/api/v1/animales'),
+          headers: _headers(),
+          body: jsonEncode({
+            'id_animal': idAnimal,
+            'numero_identificador': numeroIdentificador,
+            'hierro': hierro,
+            'nombre_alias': nombreAlias,
+            'sexo': sexo,
+            'id_raza': idRaza,
+            'proposito': proposito,
+            'condicion_fisiologica': condicionFisiologica,
+            'esta_prenada': estaPrenada,
+            'numero_madre': (numeroMadre != null && numeroMadre.isNotEmpty)
+                ? numeroMadre
+                : null,
+            'numero_padre': (numeroPadre != null && numeroPadre.isNotEmpty)
+                ? numeroPadre
+                : null,
+            'peso_actual_kg': pesoActualKg,
+          }),
+        )
+        .timeout(const Duration(seconds: 10));
+    _decodeResponse(res);
+  }
+
+  Future<HojaVidaAnimal> obtenerHojaVidaAnimal(String idONumero) async {
+    final res = await http
+        .get(
+          Uri.parse('$_baseUrl/api/v1/animales/${Uri.encodeComponent(idONumero)}'),
+          headers: _headers(),
+        )
+        .timeout(const Duration(seconds: 8));
+    return HojaVidaAnimal.fromApiJson(_decodeResponse(res));
+  }
+
+  Future<List<VentaCanalRegistro>> listarVentasCanal() async {
+    final res = await http
+        .get(Uri.parse('$_baseUrl/api/v1/ventas/canal'), headers: _headers())
+        .timeout(const Duration(seconds: 8));
+    final data = _decodeResponse(res);
+    final list = (data['ventas_canal'] as List<dynamic>?) ?? [];
+    return list
+        .map((e) => VentaCanalRegistro.fromJson(e as Map<String, dynamic>))
+        .toList();
+  }
+
+  Future<void> registrarVentaCanal({
+    required String idAnimal,
+    required String numeroIdentificador,
+    required String fechaBeneficio,
+    required double pesoVivoKg,
+    required double rendimientoCanalPct,
+    required double precioKg,
+    required String compradorMatadero,
+  }) async {
+    final res = await http
+        .post(
+          Uri.parse('$_baseUrl/api/v1/ventas/canal'),
+          headers: _headers(),
+          body: jsonEncode({
+            'id_animal': idAnimal,
+            'numero_identificador': numeroIdentificador,
+            'fecha_beneficio': fechaBeneficio,
+            'peso_vivo_kg': pesoVivoKg,
+            'rendimiento_canal_pct': rendimientoCanalPct,
+            'precio_kg': precioKg,
+            'comprador_matadero': compradorMatadero,
+          }),
+        )
+        .timeout(const Duration(seconds: 10));
+    _decodeResponse(res);
+  }
+
+  Future<List<EventoSanitarioItem>> listarEventosSanitarios() async {
+    final res = await http
+        .get(
+          Uri.parse('$_baseUrl/api/v1/campo/sanidad?limit=60'),
+          headers: _headers(),
+        )
+        .timeout(const Duration(seconds: 8));
+    final data = _decodeResponse(res);
+    final list = (data['eventos_sanitarios'] as List<dynamic>?) ?? [];
+    return list
+        .map((e) => EventoSanitarioItem.fromJson(e as Map<String, dynamic>))
+        .toList();
+  }
+
+  Future<List<RegistroOrdenoItem>> listarOrdenos() async {
+    final res = await http
+        .get(
+          Uri.parse('$_baseUrl/api/v1/campo/ordenos?limit=80'),
+          headers: _headers(),
+        )
+        .timeout(const Duration(seconds: 8));
+    final data = _decodeResponse(res);
+    final list = (data['ordenos'] as List<dynamic>?) ?? [];
+    return list
+        .map((e) => RegistroOrdenoItem.fromJson(e as Map<String, dynamic>))
+        .toList();
+  }
+
+  Future<List<RegistroPesajeItem>> listarPesajes() async {
+    final res = await http
+        .get(
+          Uri.parse('$_baseUrl/api/v1/campo/pesajes?limit=80'),
+          headers: _headers(),
+        )
+        .timeout(const Duration(seconds: 8));
+    final data = _decodeResponse(res);
+    final list = (data['pesajes'] as List<dynamic>?) ?? [];
+    return list
+        .map((e) => RegistroPesajeItem.fromJson(e as Map<String, dynamic>))
+        .toList();
+  }
+
+  Future<List<VentaLecheRegistro>> listarVentasLeche() async {
+    final res = await http
+        .get(Uri.parse('$_baseUrl/api/v1/ventas/leche'), headers: _headers())
+        .timeout(const Duration(seconds: 8));
+    final data = _decodeResponse(res);
+    final list = (data['ventas_leche'] as List<dynamic>?) ?? [];
+    return list
+        .map((e) => VentaLecheRegistro.fromJson(e as Map<String, dynamic>))
+        .toList();
+  }
+
+  Future<void> registrarVentaLeche({
+    required String fechaDespacho,
+    required double litrosVendidos,
+    required double precioUnitarioLitro,
+    required String compradorDestino,
+  }) async {
+    final res = await http
+        .post(
+          Uri.parse('$_baseUrl/api/v1/ventas/leche'),
+          headers: _headers(),
+          body: jsonEncode({
+            'fecha_despacho': fechaDespacho,
+            'litros_vendidos': litrosVendidos,
+            'precio_unitario_litro': precioUnitarioLitro,
+            'comprador_destino': compradorDestino,
+          }),
+        )
+        .timeout(const Duration(seconds: 10));
+    _decodeResponse(res);
+  }
+
+  Future<List<EventoReproductivoItem>> listarEventosReproductivos() async {
+    final res = await http
+        .get(
+          Uri.parse('$_baseUrl/api/v1/campo/reproduccion?limit=80'),
+          headers: _headers(),
+        )
+        .timeout(const Duration(seconds: 8));
+    final data = _decodeResponse(res);
+    final list = (data['eventos_reproductivos'] as List<dynamic>?) ?? [];
+    return list
+        .map((e) => EventoReproductivoItem.fromJson(e as Map<String, dynamic>))
+        .toList();
+  }
+
   Future<(ConfiguracionFinca, List<RazaBovina>, List<AnimalCache>)>
       descargarPadronCampo() async {
     final res = await http
