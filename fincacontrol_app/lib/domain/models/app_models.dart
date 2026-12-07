@@ -96,7 +96,6 @@ class UsuarioSistema {
       };
 }
 
-/// Registro local de cuenta para autenticación sin internet (guarda solo el hash SHA-256, nunca texto plano).
 class CuentaLocalCache {
   final UsuarioSistema usuario;
   final String? credencialHashOffline;
@@ -209,17 +208,29 @@ class RazaBovina {
   });
 
   static List<RazaBovina> catalogoBaseInicial() => const [
-        RazaBovina(idRaza: 'carora', nombreRaza: 'Carora', esPersonalizada: false),
-        RazaBovina(idRaza: 'brahman', nombreRaza: 'Brahman', esPersonalizada: false),
-        RazaBovina(idRaza: 'gyr', nombreRaza: 'Gyr Lechero', esPersonalizada: false),
         RazaBovina(
-          idRaza: 'girolando',
-          nombreRaza: 'Girolando',
+          idRaza: 'gyr-mestizo',
+          nombreRaza: 'Gyr Mestizo',
           esPersonalizada: false,
         ),
         RazaBovina(
-          idRaza: 'holstein',
-          nombreRaza: 'Holstein',
+          idRaza: 'carora-f1',
+          nombreRaza: 'Carora F1',
+          esPersonalizada: false,
+        ),
+        RazaBovina(
+          idRaza: 'brahman',
+          nombreRaza: 'Brahman',
+          esPersonalizada: false,
+        ),
+        RazaBovina(
+          idRaza: 'brahman-rojo',
+          nombreRaza: 'Brahman Rojo',
+          esPersonalizada: false,
+        ),
+        RazaBovina(
+          idRaza: 'guzera',
+          nombreRaza: 'Guzerá',
           esPersonalizada: false,
         ),
         RazaBovina(
@@ -228,8 +239,13 @@ class RazaBovina {
           esPersonalizada: false,
         ),
         RazaBovina(
-          idRaza: 'mestizo-dp',
-          nombreRaza: 'Mestizo Doble Propósito',
+          idRaza: 'senepol',
+          nombreRaza: 'Senepol',
+          esPersonalizada: false,
+        ),
+        RazaBovina(
+          idRaza: 'romosinuano',
+          nombreRaza: 'Romosinuano',
           esPersonalizada: false,
         ),
       ];
@@ -250,16 +266,68 @@ class RazaBovina {
       };
 }
 
+/// Reglas zootécnicas venezolanas de clasificación fisiológica y validación de preñez.
+class ReglasZootecnicas {
+  static const List<String> condicionesHembra = [
+    'Vaca parida',
+    'Novilla de vientre',
+    'Vaca escotera',
+    'Vaca seca',
+    'Mauta',
+    'Becerra',
+  ];
+
+  static const List<String> condicionesMacho = [
+    'Becerro',
+    'Maute',
+    'Novillo / Torete',
+    'Toro Reproductor',
+  ];
+
+  static List<String> condicionesPorSexo(String sexo) =>
+      sexo == 'Macho' ? condicionesMacho : condicionesHembra;
+
+  /// Solo Vacas y Novillas admiten estado de preñez.
+  static bool admitePrenez(String sexo, String condicion) {
+    if (sexo == 'Macho') return false;
+    final c = condicion.toLowerCase();
+    if (c.contains('becerra') || c.contains('mauta')) return false;
+    return true;
+  }
+
+  /// Vaca escotera y Vaca seca están preñadas por definición zootécnica.
+  static bool prenezObligatoria(String sexo, String condicion) {
+    if (sexo == 'Macho') return false;
+    final c = condicion.toLowerCase();
+    return c.contains('escotera') || c.contains('seca');
+  }
+
+  static bool normalizarPrenez({
+    required String sexo,
+    required String condicion,
+    required bool valorSolicitado,
+  }) {
+    if (!admitePrenez(sexo, condicion)) return false;
+    if (prenezObligatoria(sexo, condicion)) return true;
+    return valorSolicitado;
+  }
+}
+
 class AnimalCache {
   final String idAnimal;
   final String numeroIdentificador;
   final String hierro;
   final String nombreAlias;
   final String sexo;
+  final String idRaza;
   final String nombreRaza;
+  final String proposito;
   final String condicionFisiologica;
   final bool estaPrenada;
   final double ultimoPesoKg;
+  final String? fechaUltimoPesaje;
+  final String? numeroMadre;
+  final String? numeroPadre;
   final String? retiroLecheHasta;
   final String? retiroCarneHasta;
   final bool enRetiroLeche;
@@ -271,17 +339,64 @@ class AnimalCache {
     required this.hierro,
     required this.nombreAlias,
     required this.sexo,
+    this.idRaza = '',
     required this.nombreRaza,
+    this.proposito = 'Doble Propósito',
     required this.condicionFisiologica,
     required this.estaPrenada,
     required this.ultimoPesoKg,
+    this.fechaUltimoPesaje,
+    this.numeroMadre,
+    this.numeroPadre,
     this.retiroLecheHasta,
     this.retiroCarneHasta,
     required this.enRetiroLeche,
     required this.enRetiroCarne,
   });
 
+  AnimalCache copyWith({
+    String? condicionFisiologica,
+    bool? estaPrenada,
+    double? ultimoPesoKg,
+    String? fechaUltimoPesaje,
+    String? retiroLecheHasta,
+    String? retiroCarneHasta,
+    bool? enRetiroLeche,
+    bool? enRetiroCarne,
+  }) {
+    return AnimalCache(
+      idAnimal: idAnimal,
+      numeroIdentificador: numeroIdentificador,
+      hierro: hierro,
+      nombreAlias: nombreAlias,
+      sexo: sexo,
+      idRaza: idRaza,
+      nombreRaza: nombreRaza,
+      proposito: proposito,
+      condicionFisiologica: condicionFisiologica ?? this.condicionFisiologica,
+      estaPrenada: estaPrenada ?? this.estaPrenada,
+      ultimoPesoKg: ultimoPesoKg ?? this.ultimoPesoKg,
+      fechaUltimoPesaje: fechaUltimoPesaje ?? this.fechaUltimoPesaje,
+      numeroMadre: numeroMadre,
+      numeroPadre: numeroPadre,
+      retiroLecheHasta: retiroLecheHasta ?? this.retiroLecheHasta,
+      retiroCarneHasta: retiroCarneHasta ?? this.retiroCarneHasta,
+      enRetiroLeche: enRetiroLeche ?? this.enRetiroLeche,
+      enRetiroCarne: enRetiroCarne ?? this.enRetiroCarne,
+    );
+  }
+
   bool get tieneRetiroActivo => enRetiroLeche || enRetiroCarne;
+
+  bool get esCriaOLevante {
+    final c = condicionFisiologica.toLowerCase();
+    return c.contains('becerr') || c.contains('maut');
+  }
+
+  bool get esHembraReproductiva => sexo == 'Hembra' && !esCriaOLevante;
+
+  bool get esToroReproductor =>
+      sexo == 'Macho' && condicionFisiologica.toLowerCase().contains('toro');
 
   factory AnimalCache.fromApiJson(Map<String, dynamic> json) {
     final hoyIso = DateTime.now().toIso8601String().substring(0, 10);
@@ -298,19 +413,29 @@ class AnimalCache {
             retCarne.isNotEmpty &&
             retCarne.compareTo(hoyIso) >= 0);
 
+    final numMadreRaw = json['numero_madre']?.toString();
+    final numPadreRaw = json['numero_padre']?.toString();
+
     return AnimalCache(
       idAnimal: json['id_animal']?.toString() ?? '',
       numeroIdentificador: json['numero_identificador']?.toString() ?? '',
       hierro: json['hierro']?.toString() ?? '',
       nombreAlias: json['nombre_alias']?.toString() ?? '',
       sexo: json['sexo']?.toString() ?? 'Hembra',
+      idRaza: json['id_raza']?.toString() ?? '',
       nombreRaza:
           json['nombre_raza']?.toString() ?? json['id_raza']?.toString() ?? '',
+      proposito: json['proposito']?.toString() ?? 'Doble Propósito',
       condicionFisiologica: json['condicion_fisiologica']?.toString() ?? '',
       estaPrenada: json['esta_prenada'] == true || json['esta_prenada'] == 1,
       ultimoPesoKg: (json['peso_actual_kg'] as num?)?.toDouble() ??
           (json['ultimo_peso_kg'] as num?)?.toDouble() ??
           0.0,
+      fechaUltimoPesaje: json['fecha_ultimo_pesaje']?.toString(),
+      numeroMadre:
+          (numMadreRaw != null && numMadreRaw.isNotEmpty) ? numMadreRaw : null,
+      numeroPadre:
+          (numPadreRaw != null && numPadreRaw.isNotEmpty) ? numPadreRaw : null,
       retiroLecheHasta: retLeche,
       retiroCarneHasta: retCarne,
       enRetiroLeche: activoLeche,
@@ -324,14 +449,125 @@ class AnimalCache {
         'hierro': hierro,
         'nombre_alias': nombreAlias,
         'sexo': sexo,
+        'id_raza': idRaza,
         'nombre_raza': nombreRaza,
+        'proposito': proposito,
         'condicion_fisiologica': condicionFisiologica,
         'esta_prenada': estaPrenada ? 1 : 0,
         'ultimo_peso_kg': ultimoPesoKg,
-        'fecha_ultimo_pesaje': null,
+        'numero_madre': numeroMadre,
+        'numero_padre': numeroPadre,
+        'fecha_ultimo_pesaje': fechaUltimoPesaje,
         'retiro_leche_vigente_hasta': retiroLecheHasta,
         'retiro_carne_vigente_hasta': retiroCarneHasta,
         'sincronizado_en': syncedAt,
+      };
+}
+
+/// Modelo enriquecido para la Hoja de Vida Digital Individual y Genealogía.
+class HojaVidaAnimal {
+  final AnimalCache animal;
+  final String? nombreMadre;
+  final String? nombrePadre;
+  final List<Map<String, dynamic>> historialOrdenos;
+  final List<Map<String, dynamic>> historialPesajes;
+  final List<Map<String, dynamic>> historialSanitario;
+  final List<Map<String, dynamic>> historialReproductivo;
+  final bool desdeServidorEnVivo;
+
+  const HojaVidaAnimal({
+    required this.animal,
+    this.nombreMadre,
+    this.nombrePadre,
+    this.historialOrdenos = const [],
+    this.historialPesajes = const [],
+    this.historialSanitario = const [],
+    this.historialReproductivo = const [],
+    this.desdeServidorEnVivo = false,
+  });
+
+  factory HojaVidaAnimal.fromApiJson(Map<String, dynamic> json) {
+    final aJson = (json['animal'] as Map<String, dynamic>?) ?? {};
+    return HojaVidaAnimal(
+      animal: AnimalCache.fromApiJson(aJson),
+      nombreMadre: aJson['nombre_madre']?.toString(),
+      nombrePadre: aJson['nombre_padre']?.toString(),
+      historialOrdenos: ((json['historial_ordenos'] as List<dynamic>?) ?? [])
+          .cast<Map<String, dynamic>>(),
+      historialPesajes: ((json['historial_pesajes'] as List<dynamic>?) ?? [])
+          .cast<Map<String, dynamic>>(),
+      historialSanitario:
+          ((json['historial_sanitario'] as List<dynamic>?) ?? [])
+              .cast<Map<String, dynamic>>(),
+      historialReproductivo:
+          ((json['historial_reproductivo'] as List<dynamic>?) ?? [])
+              .cast<Map<String, dynamic>>(),
+      desdeServidorEnVivo: true,
+    );
+  }
+}
+
+/// Registro histórico de desincorporación / beneficio en canal y liberación de N° Identificador.
+class VentaCanalRegistro {
+  final String idVentaCanal;
+  final String idAnimal;
+  final String idNumeroLiberado;
+  final String nombreAlias;
+  final String hierro;
+  final String fechaBeneficio;
+  final double pesoVivoKg;
+  final double rendimientoCanalPct;
+  final double pesoCanalKg;
+  final double precioKg;
+  final double montoTotal;
+  final String compradorMatadero;
+
+  const VentaCanalRegistro({
+    required this.idVentaCanal,
+    required this.idAnimal,
+    required this.idNumeroLiberado,
+    required this.nombreAlias,
+    required this.hierro,
+    required this.fechaBeneficio,
+    required this.pesoVivoKg,
+    required this.rendimientoCanalPct,
+    required this.pesoCanalKg,
+    required this.precioKg,
+    required this.montoTotal,
+    required this.compradorMatadero,
+  });
+
+  factory VentaCanalRegistro.fromJson(Map<String, dynamic> json) {
+    return VentaCanalRegistro(
+      idVentaCanal: json['id_venta_canal']?.toString() ?? '',
+      idAnimal: json['id_animal']?.toString() ?? '',
+      idNumeroLiberado: json['id_numero_liberado']?.toString() ?? '',
+      nombreAlias: json['nombre_alias']?.toString() ?? 'Ejemplar',
+      hierro: json['hierro']?.toString() ?? '',
+      fechaBeneficio: json['fecha_beneficio']?.toString() ?? '',
+      pesoVivoKg: (json['peso_vivo_kg'] as num?)?.toDouble() ?? 0.0,
+      rendimientoCanalPct:
+          (json['rendimiento_canal_pct'] as num?)?.toDouble() ?? 53.0,
+      pesoCanalKg: (json['peso_canal_kg'] as num?)?.toDouble() ?? 0.0,
+      precioKg: (json['precio_kg'] as num?)?.toDouble() ?? 0.0,
+      montoTotal: (json['monto_total'] as num?)?.toDouble() ?? 0.0,
+      compradorMatadero: json['comprador_matadero']?.toString() ?? '',
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id_venta_canal': idVentaCanal,
+        'id_animal': idAnimal,
+        'id_numero_liberado': idNumeroLiberado,
+        'nombre_alias': nombreAlias,
+        'hierro': hierro,
+        'fecha_beneficio': fechaBeneficio,
+        'peso_vivo_kg': pesoVivoKg,
+        'rendimiento_canal_pct': rendimientoCanalPct,
+        'peso_canal_kg': pesoCanalKg,
+        'precio_kg': precioKg,
+        'monto_total': montoTotal,
+        'comprador_matadero': compradorMatadero,
       };
 }
 
@@ -388,11 +624,12 @@ class ResumenEjecutivoAdmin {
     required this.alertas,
   });
 
-  /// Calcula un resumen local coherente cuando el dispositivo opera sin internet.
   factory ResumenEjecutivoAdmin.desdeEstadoLocal({
     required ConfiguracionFinca cfg,
     required List<AnimalCache> padron,
     double litrosOrdenadosColaHoy = 0.0,
+    int ventasCanalLocalCount = 0,
+    double ingresosCanalPendientesUsd = 0.0,
     ResumenEjecutivoAdmin? previoCacheado,
   }) {
     final alertas = <AlertaPrioritaria>[];
@@ -400,7 +637,8 @@ class ResumenEjecutivoAdmin {
       if (a.tieneRetiroActivo) {
         alertas.add(
           AlertaPrioritaria(
-            titulo: 'Animal #${a.numeroIdentificador} (${a.nombreAlias}) • En Retiro',
+            titulo:
+                'Animal #${a.numeroIdentificador} (${a.nombreAlias}) • En Retiro',
             descripcion:
                 'Leche y/o carne bloqueadas para venta comercial hasta cumplir días de retiro.',
             etiquetaDerecha:
@@ -424,6 +662,10 @@ class ResumenEjecutivoAdmin {
 
     final baseTanque = previoCacheado?.lecheEnTanqueLitros ?? 0.0;
     final baseHoy = previoCacheado?.ordenadoHoyLitros ?? 0.0;
+    final baseCanal = previoCacheado?.beneficiadosEnCanal ?? 0;
+    final totalCanal = ventasCanalLocalCount > baseCanal
+        ? ventasCanalLocalCount
+        : baseCanal;
 
     return ResumenEjecutivoAdmin(
       lecheEnTanqueLitros: baseTanque + litrosOrdenadosColaHoy,
@@ -431,10 +673,11 @@ class ResumenEjecutivoAdmin {
       ordenadoHoyLitros: baseHoy + litrosOrdenadosColaHoy,
       rebanoActivoTotal: padron.length,
       hembrasPrenadas: padron.where((a) => a.estaPrenada).length,
-      beneficiadosEnCanal: previoCacheado?.beneficiadosEnCanal ?? 0,
+      beneficiadosEnCanal: totalCanal,
       animalesEnRetiroSanitario:
           padron.where((a) => a.tieneRetiroActivo).length,
-      utilidadEnCajaUsd: previoCacheado?.utilidadEnCajaUsd ?? 0.0,
+      utilidadEnCajaUsd:
+          (previoCacheado?.utilidadEnCajaUsd ?? 0.0) + ingresosCanalPendientesUsd,
       alertas: alertas.isNotEmpty ? alertas : (previoCacheado?.alertas ?? []),
     );
   }
@@ -447,13 +690,7 @@ class ResumenEjecutivoAdmin {
     final guardadas = (json['alertas_serializadas'] as List<dynamic>?) ?? [];
 
     final listaAlertas = <AlertaPrioritaria>[];
-    if (guardadas.isNotEmpty) {
-      for (final g in guardadas) {
-        listaAlertas.add(
-          AlertaPrioritaria.fromJson(g as Map<String, dynamic>),
-        );
-      }
-    } else {
+    if (guardadas.isEmpty) {
       for (final r in retiros) {
         final m = r as Map<String, dynamic>;
         listaAlertas.add(
@@ -479,6 +716,12 @@ class ResumenEjecutivoAdmin {
             etiquetaDerecha: 'Último tercio',
             esCritica: false,
           ),
+        );
+      }
+    } else {
+      for (final g in guardadas) {
+        listaAlertas.add(
+          AlertaPrioritaria.fromJson(g as Map<String, dynamic>),
         );
       }
     }
@@ -562,4 +805,536 @@ class OperacionColaCampo {
       detalleError: map['detalle_error']?.toString(),
     );
   }
+}
+
+// --- Modelos del Sprint 3: Sanidad (Módulo 4) y Producción Leche/Carne (Módulo 3) ---
+
+class ProductoVademecum {
+  final String etiquetaChip;
+  final String tipoEvento;
+  final String nombreProducto;
+  final int diasRetiroLeche;
+  final int diasRetiroCarne;
+
+  const ProductoVademecum({
+    required this.etiquetaChip,
+    required this.tipoEvento,
+    required this.nombreProducto,
+    required this.diasRetiroLeche,
+    required this.diasRetiroCarne,
+  });
+
+  static const List<ProductoVademecum> catalogoReferencia = [
+    ProductoVademecum(
+      etiquetaChip: '💉 Fiebre Aftosa (INSAI)',
+      tipoEvento: 'Vacunación Oficial (INSAI)',
+      nombreProducto: 'Vacuna Fiebre Aftosa',
+      diasRetiroLeche: 0,
+      diasRetiroCarne: 0,
+    ),
+    ProductoVademecum(
+      etiquetaChip: '💉 Rabia (INSAI)',
+      tipoEvento: 'Vacunación Oficial (INSAI)',
+      nombreProducto: 'Vacuna Antirrábica Bovina',
+      diasRetiroLeche: 0,
+      diasRetiroCarne: 0,
+    ),
+    ProductoVademecum(
+      etiquetaChip: '💉 Brucelosis RB51',
+      tipoEvento: 'Vacunación Oficial (INSAI)',
+      nombreProducto: 'Brucelosis Cepa RB51',
+      diasRetiroLeche: 0,
+      diasRetiroCarne: 0,
+    ),
+    ProductoVademecum(
+      etiquetaChip: '🧪 Prueba Brucelosis/TBC',
+      tipoEvento: 'Prueba Diagnóstica',
+      nombreProducto: 'Serología Brucelosis / Tuberculina',
+      diasRetiroLeche: 0,
+      diasRetiroCarne: 0,
+    ),
+    ProductoVademecum(
+      etiquetaChip: '💊 Oxitetraciclina L.A.',
+      tipoEvento: 'Antibiótico',
+      nombreProducto: 'Oxitetraciclina 20% L.A.',
+      diasRetiroLeche: 7,
+      diasRetiroCarne: 28,
+    ),
+    ProductoVademecum(
+      etiquetaChip: '💊 Penicilina / Estrepto.',
+      tipoEvento: 'Antibiótico',
+      nombreProducto: 'Penicilina + Estreptomicina',
+      diasRetiroLeche: 4,
+      diasRetiroCarne: 21,
+    ),
+    ProductoVademecum(
+      etiquetaChip: '🐛 Ivermectina 1%',
+      tipoEvento: 'Desparasitación',
+      nombreProducto: 'Ivermectina 1%',
+      diasRetiroLeche: 35,
+      diasRetiroCarne: 35,
+    ),
+    ProductoVademecum(
+      etiquetaChip: '🐛 Albendazol',
+      tipoEvento: 'Desparasitación',
+      nombreProducto: 'Albendazol Oral / Iny.',
+      diasRetiroLeche: 3,
+      diasRetiroCarne: 14,
+    ),
+    ProductoVademecum(
+      etiquetaChip: '🩹 Flunixin Meglumine',
+      tipoEvento: 'Antiinflamatorio',
+      nombreProducto: 'Flunixin Meglumine',
+      diasRetiroLeche: 2,
+      diasRetiroCarne: 7,
+    ),
+  ];
+}
+
+class EventoSanitarioItem {
+  final String idEventoSanitario;
+  final String numeroIdentificador;
+  final String nombreAlias;
+  final String tipoEvento;
+  final String productoUsado;
+  final int diasRetiroLeche;
+  final int diasRetiroCarne;
+  final String fechaAplicacion;
+  final String fechaFinRetiroLeche;
+  final String fechaFinRetiroCarne;
+  final String? dosisVia;
+  final String? responsableSanitario;
+  final bool pendienteSync;
+
+  const EventoSanitarioItem({
+    required this.idEventoSanitario,
+    required this.numeroIdentificador,
+    required this.nombreAlias,
+    required this.tipoEvento,
+    required this.productoUsado,
+    required this.diasRetiroLeche,
+    required this.diasRetiroCarne,
+    required this.fechaAplicacion,
+    required this.fechaFinRetiroLeche,
+    required this.fechaFinRetiroCarne,
+    this.dosisVia,
+    this.responsableSanitario,
+    this.pendienteSync = false,
+  });
+
+  bool get tieneRetiroVigenteHoy {
+    final hoy = DateTime.now().toIso8601String().substring(0, 10);
+    final actLeche = diasRetiroLeche > 0 && fechaFinRetiroLeche.compareTo(hoy) >= 0;
+    final actCarne = diasRetiroCarne > 0 && fechaFinRetiroCarne.compareTo(hoy) >= 0;
+    return actLeche || actCarne;
+  }
+
+  factory EventoSanitarioItem.fromJson(Map<String, dynamic> json) {
+    return EventoSanitarioItem(
+      idEventoSanitario: json['id_evento_sanitario']?.toString() ?? '',
+      numeroIdentificador: json['numero_identificador']?.toString() ?? '',
+      nombreAlias: json['nombre_alias']?.toString() ?? '',
+      tipoEvento: json['tipo_evento']?.toString() ?? 'Tratamiento',
+      productoUsado: json['producto_usado']?.toString() ?? '',
+      diasRetiroLeche: (json['dias_retiro_leche'] as num?)?.toInt() ?? 0,
+      diasRetiroCarne: (json['dias_retiro_carne'] as num?)?.toInt() ?? 0,
+      fechaAplicacion: json['fecha_aplicacion']?.toString() ?? '',
+      fechaFinRetiroLeche: json['fecha_fin_retiro_leche']?.toString() ?? '',
+      fechaFinRetiroCarne: json['fecha_fin_retiro_carne']?.toString() ?? '',
+      dosisVia: json['dosis_via']?.toString(),
+      responsableSanitario: json['responsable_sanitario']?.toString(),
+      pendienteSync: json['pendiente_sync'] == true,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id_evento_sanitario': idEventoSanitario,
+        'numero_identificador': numeroIdentificador,
+        'nombre_alias': nombreAlias,
+        'tipo_evento': tipoEvento,
+        'producto_usado': productoUsado,
+        'dias_retiro_leche': diasRetiroLeche,
+        'dias_retiro_carne': diasRetiroCarne,
+        'fecha_aplicacion': fechaAplicacion,
+        'fecha_fin_retiro_leche': fechaFinRetiroLeche,
+        'fecha_fin_retiro_carne': fechaFinRetiroCarne,
+        'dosis_via': dosisVia,
+        'responsable_sanitario': responsableSanitario,
+        'pendiente_sync': pendienteSync,
+      };
+}
+
+class RegistroOrdenoItem {
+  final String idOrdeno;
+  final String numeroIdentificador;
+  final String nombreAlias;
+  final String fechaHora;
+  final String jornada;
+  final double cantidadLitros;
+  final bool esDescarte;
+  final String? nombreUsuario;
+  final bool pendienteSync;
+
+  const RegistroOrdenoItem({
+    required this.idOrdeno,
+    required this.numeroIdentificador,
+    required this.nombreAlias,
+    required this.fechaHora,
+    required this.jornada,
+    required this.cantidadLitros,
+    required this.esDescarte,
+    this.nombreUsuario,
+    this.pendienteSync = false,
+  });
+
+  factory RegistroOrdenoItem.fromJson(Map<String, dynamic> json) {
+    return RegistroOrdenoItem(
+      idOrdeno: json['id_ordeno']?.toString() ?? '',
+      numeroIdentificador: json['numero_identificador']?.toString() ?? '',
+      nombreAlias: json['nombre_alias']?.toString() ?? '',
+      fechaHora: json['fecha_hora']?.toString() ?? '',
+      jornada: json['jornada']?.toString() ?? 'Mañana',
+      cantidadLitros: (json['cantidad_litros'] as num?)?.toDouble() ?? 0.0,
+      esDescarte: json['es_descarte'] == true || json['es_descarte'] == 1,
+      nombreUsuario: json['nombre_usuario']?.toString(),
+      pendienteSync: json['pendiente_sync'] == true,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id_ordeno': idOrdeno,
+        'numero_identificador': numeroIdentificador,
+        'nombre_alias': nombreAlias,
+        'fecha_hora': fechaHora,
+        'jornada': jornada,
+        'cantidad_litros': cantidadLitros,
+        'es_descarte': esDescarte,
+        'nombre_usuario': nombreUsuario,
+        'pendiente_sync': pendienteSync,
+      };
+}
+
+class VentaLecheRegistro {
+  final String idVentaLeche;
+  final String fechaDespacho;
+  final double litrosVendidos;
+  final double precioUnitarioLitro;
+  final double montoTotal;
+  final String compradorDestino;
+  final bool pendienteSync;
+
+  const VentaLecheRegistro({
+    required this.idVentaLeche,
+    required this.fechaDespacho,
+    required this.litrosVendidos,
+    required this.precioUnitarioLitro,
+    required this.montoTotal,
+    required this.compradorDestino,
+    this.pendienteSync = false,
+  });
+
+  factory VentaLecheRegistro.fromJson(Map<String, dynamic> json) {
+    return VentaLecheRegistro(
+      idVentaLeche: json['id_venta_leche']?.toString() ?? '',
+      fechaDespacho: json['fecha_despacho']?.toString() ?? '',
+      litrosVendidos: (json['litros_vendidos'] as num?)?.toDouble() ?? 0.0,
+      precioUnitarioLitro:
+          (json['precio_unitario_litro'] as num?)?.toDouble() ?? 0.0,
+      montoTotal: (json['monto_total'] as num?)?.toDouble() ?? 0.0,
+      compradorDestino: json['comprador_destino']?.toString() ?? '',
+      pendienteSync: json['pendiente_sync'] == true,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id_venta_leche': idVentaLeche,
+        'fecha_despacho': fechaDespacho,
+        'litros_vendidos': litrosVendidos,
+        'precio_unitario_litro': precioUnitarioLitro,
+        'monto_total': montoTotal,
+        'comprador_destino': compradorDestino,
+        'pendiente_sync': pendienteSync,
+      };
+}
+
+class RegistroPesajeItem {
+  final String idPesaje;
+  final String numeroIdentificador;
+  final String nombreAlias;
+  final String condicionFisiologica;
+  final String fechaPesaje;
+  final double pesoKg;
+  final double pesoPrevioKg;
+  final int diasTranscurridos;
+  final double gdpKgDia;
+  final String desempeno;
+  final bool pendienteSync;
+
+  const RegistroPesajeItem({
+    required this.idPesaje,
+    required this.numeroIdentificador,
+    required this.nombreAlias,
+    required this.condicionFisiologica,
+    required this.fechaPesaje,
+    required this.pesoKg,
+    required this.pesoPrevioKg,
+    required this.diasTranscurridos,
+    required this.gdpKgDia,
+    required this.desempeno,
+    this.pendienteSync = false,
+  });
+
+  /// Calcula (dias, gdpKgDia, desempeno, sugerenciaTransicion)
+  static (int, double, String, String?) calcularMetricasGdp({
+    required double pesoActualKg,
+    required double pesoPrevioKg,
+    String? fechaUltimoPesajeIso,
+    required String fechaNuevaIso,
+    required String condicionActual,
+  }) {
+    int dias = 30;
+    if (fechaUltimoPesajeIso != null && fechaUltimoPesajeIso.length >= 10) {
+      final prev = DateTime.tryParse(fechaUltimoPesajeIso.substring(0, 10));
+      final curr = DateTime.tryParse(fechaNuevaIso.substring(0, 10));
+      if (prev != null && curr != null) {
+        final diff = curr.difference(prev).inDays;
+        dias = diff > 0 ? diff : 1;
+      }
+    }
+
+    double gdp =
+        double.parse(((pesoActualKg - pesoPrevioKg) / dias).toStringAsFixed(3));
+    String desempeno;
+    if (fechaUltimoPesajeIso == null &&
+        (pesoActualKg - pesoPrevioKg).abs() < 0.01) {
+      gdp = 0.0;
+      desempeno = 'Inicial';
+    } else if (gdp >= 0.60) {
+      desempeno = 'Excelente';
+    } else if (gdp >= 0.30) {
+      desempeno = 'Normal';
+    } else {
+      desempeno = 'Estancado';
+    }
+
+    String? sugerencia;
+    final cLow = condicionActual.toLowerCase();
+    if (cLow.contains('becerr') && pesoActualKg >= 180) {
+      sugerencia =
+          'Umbral de destete alcanzado (≥ 180 kg): evaluar paso a Maute/Mauta.';
+    } else if (cLow.contains('maut') && pesoActualKg >= 350) {
+      sugerencia =
+          'Umbral de levante alcanzado (≥ 350 kg): evaluar paso a Novillo/Novilla.';
+    }
+
+    return (dias, gdp, desempeno, sugerencia);
+  }
+
+  factory RegistroPesajeItem.fromJson(Map<String, dynamic> json) {
+    return RegistroPesajeItem(
+      idPesaje: json['id_pesaje']?.toString() ?? '',
+      numeroIdentificador: json['numero_identificador']?.toString() ?? '',
+      nombreAlias: json['nombre_alias']?.toString() ?? '',
+      condicionFisiologica: json['condicion_fisiologica']?.toString() ?? '',
+      fechaPesaje: json['fecha_pesaje']?.toString() ?? '',
+      pesoKg: (json['peso_kg'] as num?)?.toDouble() ?? 0.0,
+      pesoPrevioKg: (json['peso_previo_kg'] as num?)?.toDouble() ?? 0.0,
+      diasTranscurridos: (json['dias_transcurridos'] as num?)?.toInt() ?? 30,
+      gdpKgDia: (json['gdp_kg_dia'] as num?)?.toDouble() ?? 0.0,
+      desempeno: json['desempeno']?.toString() ?? 'Normal',
+      pendienteSync: json['pendiente_sync'] == true,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id_pesaje': idPesaje,
+        'numero_identificador': numeroIdentificador,
+        'nombre_alias': nombreAlias,
+        'condicion_fisiologica': condicionFisiologica,
+        'fecha_pesaje': fechaPesaje,
+        'peso_kg': pesoKg,
+        'peso_previo_kg': pesoPrevioKg,
+        'dias_transcurridos': diasTranscurridos,
+        'gdp_kg_dia': gdpKgDia,
+        'desempeno': desempeno,
+        'pendiente_sync': pendienteSync,
+      };
+}
+
+/// Datos de alta automática de cría durante el registro de un Parto (Online u Offline).
+class DatosCriaDraft {
+  final String? idAnimal;
+  final String numeroIdentificador;
+  final String hierro;
+  final String nombreAlias;
+  final String sexo; // 'Hembra' | 'Macho'
+  final String idRaza;
+  final String nombreRaza;
+  final double pesoNacerKg;
+
+  const DatosCriaDraft({
+    this.idAnimal,
+    required this.numeroIdentificador,
+    required this.hierro,
+    required this.nombreAlias,
+    required this.sexo,
+    required this.idRaza,
+    required this.nombreRaza,
+    required this.pesoNacerKg,
+  });
+
+  Map<String, dynamic> toApiPayload({String? idGenerado}) => {
+        'id_animal': idGenerado ?? idAnimal,
+        'numero_identificador': numeroIdentificador.trim().replaceAll('#', ''),
+        'hierro': hierro.trim(),
+        'nombre_alias': nombreAlias.trim(),
+        'sexo': sexo,
+        'id_raza': idRaza,
+        'peso_nacer_kg': pesoNacerKg,
+      };
+}
+
+/// Evento del Módulo 5: Gestión Reproductiva, Secado y Partos con Alta Automática de Cría.
+class EventoReproductivoItem {
+  static const List<String> tiposEvento = [
+    'Inseminación / Monta',
+    'Diagnóstico Preñez',
+    'Secado',
+    'Parto',
+    'Celo',
+    'Aborto',
+  ];
+
+  final String idEventoReproductivo;
+  final String numeroHembra;
+  final String nombreHembra;
+  final String tipoEvento;
+  final String? numeroMacho;
+  final String? nombreMacho;
+  final String fechaEvento;
+  final String resultado;
+  final String? fechaEstimadaParto;
+  final String? fechaAlertaSecado;
+  final String? numeroCria;
+  final String? observaciones;
+  final String? nombreUsuario;
+  final bool pendienteSync;
+
+  const EventoReproductivoItem({
+    required this.idEventoReproductivo,
+    required this.numeroHembra,
+    required this.nombreHembra,
+    required this.tipoEvento,
+    this.numeroMacho,
+    this.nombreMacho,
+    required this.fechaEvento,
+    required this.resultado,
+    this.fechaEstimadaParto,
+    this.fechaAlertaSecado,
+    this.numeroCria,
+    this.observaciones,
+    this.nombreUsuario,
+    this.pendienteSync = false,
+  });
+
+  /// Calcula (fechaPartoIso, fechaSecadoIso, fechaMaternidadIso) según parámetros de finca.
+  static (String, String, String) proyectarFechasGestacion({
+    required String fechaServicioIso,
+    int diasGestacionRef = 283,
+    int diasAlertaSecado = 60,
+  }) {
+    final base = DateTime.tryParse(
+          fechaServicioIso.length >= 10
+              ? fechaServicioIso.substring(0, 10)
+              : fechaServicioIso,
+        ) ??
+        DateTime.now();
+    final fParto = base.add(Duration(days: diasGestacionRef));
+    final fSecado = fParto.subtract(Duration(days: diasAlertaSecado));
+    final fMaternidad = fParto.subtract(const Duration(days: 15));
+    return (
+      fParto.toIso8601String().substring(0, 10),
+      fSecado.toIso8601String().substring(0, 10),
+      fMaternidad.toIso8601String().substring(0, 10),
+    );
+  }
+
+  /// Detecta riesgo de endogamia / consanguinidad usando exclusivamente N° Identificador genealógico.
+  static String? detectarRiesgoEndogamia(
+    AnimalCache hembra,
+    AnimalCache macho,
+  ) {
+    final hNum = hembra.numeroIdentificador.trim();
+    final mNum = macho.numeroIdentificador.trim();
+    final hPadre = hembra.numeroPadre?.trim();
+    final hMadre = hembra.numeroMadre?.trim();
+    final mPadre = macho.numeroPadre?.trim();
+    final mMadre = macho.numeroMadre?.trim();
+
+    if (hPadre != null && hPadre.isNotEmpty && hPadre == mNum) {
+      return 'Endogamia directa padre-hija: #${macho.numeroIdentificador} (${macho.nombreAlias}) figura como PADRE de #${hembra.numeroIdentificador}.';
+    }
+    if (mMadre != null && mMadre.isNotEmpty && mMadre == hNum) {
+      return 'Endogamia directa madre-hijo: #${hembra.numeroIdentificador} (${hembra.nombreAlias}) figura como MADRE del toro #${macho.numeroIdentificador}.';
+    }
+    if (hPadre != null &&
+        hPadre.isNotEmpty &&
+        mPadre != null &&
+        mPadre.isNotEmpty &&
+        hPadre == mPadre) {
+      return 'Alerta de consanguinidad: ambos ejemplares comparten el mismo Padre (#$hPadre).';
+    }
+    if (hMadre != null &&
+        hMadre.isNotEmpty &&
+        mMadre != null &&
+        mMadre.isNotEmpty &&
+        hMadre == mMadre) {
+      return 'Alerta de consanguinidad: ambos ejemplares comparten la misma Madre (#$hMadre).';
+    }
+    return null;
+  }
+
+  factory EventoReproductivoItem.fromJson(Map<String, dynamic> json) {
+    final rawMacho = json['numero_macho']?.toString();
+    final rawCria = json['numero_cria']?.toString();
+    final rawParto = json['fecha_estimada_parto']?.toString();
+    final rawSecado = json['fecha_alerta_secado']?.toString();
+    return EventoReproductivoItem(
+      idEventoReproductivo:
+          json['id_evento_reproductivo']?.toString() ?? '',
+      numeroHembra: json['numero_hembra']?.toString() ?? '',
+      nombreHembra: json['nombre_hembra']?.toString() ?? 'Hembra',
+      tipoEvento: json['tipo_evento']?.toString() ?? '',
+      numeroMacho:
+          (rawMacho != null && rawMacho.isNotEmpty) ? rawMacho : null,
+      nombreMacho: json['nombre_macho']?.toString(),
+      fechaEvento: json['fecha_evento']?.toString() ?? '',
+      resultado: json['resultado']?.toString() ?? '',
+      fechaEstimadaParto:
+          (rawParto != null && rawParto.isNotEmpty) ? rawParto : null,
+      fechaAlertaSecado:
+          (rawSecado != null && rawSecado.isNotEmpty) ? rawSecado : null,
+      numeroCria: (rawCria != null && rawCria.isNotEmpty) ? rawCria : null,
+      observaciones: json['observaciones']?.toString(),
+      nombreUsuario: json['nombre_usuario']?.toString(),
+      pendienteSync: json['pendiente_sync'] == true,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id_evento_reproductivo': idEventoReproductivo,
+        'numero_hembra': numeroHembra,
+        'nombre_hembra': nombreHembra,
+        'tipo_evento': tipoEvento,
+        'numero_macho': numeroMacho,
+        'nombre_macho': nombreMacho,
+        'fecha_evento': fechaEvento,
+        'resultado': resultado,
+        'fecha_estimada_parto': fechaEstimadaParto,
+        'fecha_alerta_secado': fechaAlertaSecado,
+        'numero_cria': numeroCria,
+        'observaciones': observaciones,
+        'nombre_usuario': nombreUsuario,
+        'pendiente_sync': pendienteSync,
+      };
 }

@@ -8,6 +8,11 @@ import '../../domain/models/app_models.dart';
 enum ModuloActivo {
   inicioAdmin,
   terminalOperador,
+  ganadoCenso,
+  sanidadRetiros,
+  ordenoTanque,
+  pesajeCarne,
+  reproduccionPartos,
   usuariosRoles,
   configuracionFinca,
 }
@@ -43,10 +48,19 @@ class AppViewModel extends ChangeNotifier {
   List<RazaBovina> razas = RazaBovina.catalogoBaseInicial();
   ResumenEjecutivoAdmin? resumenAdmin;
   List<UsuarioSistema> directorioUsuarios = [];
+  List<VentaCanalRegistro> historialVentasCanal = [];
+  double litrosDisponiblesTanque = 0.0;
+  List<EventoSanitarioItem> historialSanidad = [];
+  List<RegistroOrdenoItem> historialOrdenos = [];
+  List<VentaLecheRegistro> historialVentasLeche = [];
+  List<RegistroPesajeItem> historialPesajes = [];
+  List<EventoReproductivoItem> historialReproduccion = [];
 
-  // Estado del buscador de corral (Operador)
+  // Estado del buscador de corral (Operador) y del Censo Bovino (Módulo 2)
   String busquedaCorral = '';
   String filtroChipCorral = 'TODAS';
+  String busquedaCenso = '';
+  String filtroChipCenso = 'TODAS';
 
   bool get requiereConfiguracionInicial => !onboardingCompletado;
   bool get sesionAutenticada => usuarioActual != null;
@@ -57,6 +71,9 @@ class AppViewModel extends ChangeNotifier {
 
   List<AnimalCache> get resultadosCorral =>
       repo.buscarEnCorral(busquedaCorral, filtroChip: filtroChipCorral);
+
+  List<AnimalCache> get resultadosCenso =>
+      repo.buscarEnCorral(busquedaCenso, filtroChip: filtroChipCenso);
 
   @override
   void dispose() {
@@ -105,7 +122,16 @@ class AppViewModel extends ChangeNotifier {
     razas = await repo.leerRazasCacheadas();
     final cuentas = await repo.leerCuentasLocales();
     directorioUsuarios = cuentas.map((c) => c.usuario).toList();
+    historialSanidad = await repo.leerSanidadCacheada();
+    historialOrdenos = await repo.leerOrdenosCacheados();
+    historialPesajes = await repo.leerPesajesCacheados();
+    historialReproduccion = await repo.leerReproduccionCacheada();
+    litrosDisponiblesTanque = await repo.leerLitrosTanqueCache() ??
+        (await repo.leerResumenAdminCacheado())?.lecheEnTanqueLitros ??
+        0.0;
     if (esAdmin) {
+      historialVentasCanal = await repo.leerVentasCanalCacheadas();
+      historialVentasLeche = await repo.leerVentasLecheCacheadas();
       resumenAdmin = await repo.construirResumenLocalActual();
     }
     notifyListeners();
@@ -151,6 +177,26 @@ class AppViewModel extends ChangeNotifier {
       configuracion = cfg;
       razas = listaRazas;
 
+      final (_, dispTanque) = await repo.api.obtenerConfiguracion();
+      litrosDisponiblesTanque = dispTanque;
+      await repo.guardarLitrosTanqueCache(dispTanque);
+
+      final sanRemoto = await repo.api.listarEventosSanitarios();
+      historialSanidad = sanRemoto;
+      await repo.guardarSanidadCache(sanRemoto);
+
+      final ordRemoto = await repo.api.listarOrdenos();
+      historialOrdenos = ordRemoto;
+      await repo.guardarOrdenosCache(ordRemoto);
+
+      final pesRemoto = await repo.api.listarPesajes();
+      historialPesajes = pesRemoto;
+      await repo.guardarPesajesCache(pesRemoto);
+
+      final repRemoto = await repo.api.listarEventosReproductivos();
+      historialReproduccion = repRemoto;
+      await repo.guardarReproduccionCache(repRemoto);
+
       if (esAdmin) {
         final resumenRemoto = await repo.api.obtenerResumenRapidoAdmin();
         resumenAdmin = resumenRemoto;
@@ -158,6 +204,14 @@ class AppViewModel extends ChangeNotifier {
 
         final remotos = await repo.api.listarUsuarios();
         directorioUsuarios = remotos;
+
+        final ventasRemotas = await repo.api.listarVentasCanal();
+        historialVentasCanal = ventasRemotas;
+        await repo.guardarVentasCanalCache(ventasRemotas);
+
+        final ventasLecheRemotas = await repo.api.listarVentasLeche();
+        historialVentasLeche = ventasLecheRemotas;
+        await repo.guardarVentasLecheCache(ventasLecheRemotas);
       }
       notifyListeners();
     } catch (_) {
@@ -343,7 +397,13 @@ class AppViewModel extends ChangeNotifier {
   }
 
   void navegarA(ModuloActivo destino) {
-    if (!esAdmin && destino != ModuloActivo.terminalOperador) {
+    final permitidoOperador = destino == ModuloActivo.terminalOperador ||
+        destino == ModuloActivo.ganadoCenso ||
+        destino == ModuloActivo.sanidadRetiros ||
+        destino == ModuloActivo.ordenoTanque ||
+        destino == ModuloActivo.pesajeCarne ||
+        destino == ModuloActivo.reproduccionPartos;
+    if (!esAdmin && !permitidoOperador) {
       moduloActual = ModuloActivo.terminalOperador;
     } else {
       moduloActual = destino;
@@ -532,5 +592,239 @@ class AppViewModel extends ChangeNotifier {
       await refrescarDatosDesdeServidorSilencioso();
     }
     return sincronizadoYa;
+  }
+
+  // --- Operaciones del Módulo 2: Ganado (Censo, Hoja de Vida y Venta en Canal) ---
+
+  void actualizarBusquedaCenso(String q) {
+    busquedaCenso = q;
+    notifyListeners();
+  }
+
+  void seleccionarChipCenso(String chip) {
+    filtroChipCenso = chip;
+    if (chip == 'TODAS') {
+      busquedaCenso = '';
+    }
+    notifyListeners();
+  }
+
+  Future<(AnimalCache, bool)> registrarAnimalCenso({
+    required String numeroIdentificador,
+    required String hierro,
+    required String nombreAlias,
+    required String sexo,
+    required RazaBovina raza,
+    required String proposito,
+    required String condicionFisiologica,
+    required bool estaPrenada,
+    String? numeroMadre,
+    String? numeroPadre,
+    required double pesoActualKg,
+  }) async {
+    final (creado, sincronizadoYa) = await repo.crearAnimalLocalYRemoto(
+      numeroIdentificador: numeroIdentificador,
+      hierro: hierro,
+      nombreAlias: nombreAlias,
+      sexo: sexo,
+      raza: raza,
+      proposito: proposito,
+      condicionFisiologica: condicionFisiologica,
+      estaPrenada: estaPrenada,
+      numeroMadre: numeroMadre,
+      numeroPadre: numeroPadre,
+      pesoActualKg: pesoActualKg,
+      permitirRed: !pausaManualSinSenal,
+    );
+    enLinea = sincronizadoYa;
+    await cargarDatosLocalesInmediatos();
+    if (sincronizadoYa) {
+      await refrescarDatosDesdeServidorSilencioso();
+    }
+    return (creado, sincronizadoYa);
+  }
+
+  Future<HojaVidaAnimal> consultarHojaVidaAnimal(AnimalCache animal) {
+    return repo.obtenerHojaVidaCompleta(
+      animal,
+      permitirRed: !pausaManualSinSenal,
+    );
+  }
+
+  Future<(VentaCanalRegistro, bool)> liquidarVentaCanal({
+    required AnimalCache animal,
+    required String fechaBeneficio,
+    required double pesoVivoKg,
+    required double rendimientoCanalPct,
+    required double precioKg,
+    required String compradorMatadero,
+  }) async {
+    final (venta, sincronizadoYa) = await repo.registrarVentaCanalLocalYRemota(
+      animal: animal,
+      fechaBeneficio: fechaBeneficio,
+      pesoVivoKg: pesoVivoKg,
+      rendimientoCanalPct: rendimientoCanalPct,
+      precioKg: precioKg,
+      compradorMatadero: compradorMatadero,
+      permitirRed: !pausaManualSinSenal,
+    );
+    enLinea = sincronizadoYa;
+    await cargarDatosLocalesInmediatos();
+    if (sincronizadoYa) {
+      await refrescarDatosDesdeServidorSilencioso();
+    }
+    return (venta, sincronizadoYa);
+  }
+
+  // --- Operaciones del Sprint 3: Sanidad (Módulo 4) + Ordeño/Tanque y Pesaje (Módulo 3) ---
+
+  Future<(List<EventoSanitarioItem>, bool)> registrarEventoSanitario({
+    required List<AnimalCache> animalesTratados,
+    required String tipoEvento,
+    required String productoUsado,
+    required int diasRetiroLeche,
+    required int diasRetiroCarne,
+    required String fechaAplicacionIso,
+    String? dosisVia,
+    String? responsableSanitario,
+  }) async {
+    final (creados, sincronizadoYa) = await repo.registrarSanidadLocalYRemota(
+      animalesTratados: animalesTratados,
+      tipoEvento: tipoEvento,
+      productoUsado: productoUsado,
+      diasRetiroLeche: diasRetiroLeche,
+      diasRetiroCarne: diasRetiroCarne,
+      fechaAplicacionIso: fechaAplicacionIso,
+      dosisVia: dosisVia,
+      responsableSanitario:
+          responsableSanitario ?? usuarioActual?.nombreCompleto,
+      permitirRed: !pausaManualSinSenal,
+    );
+    enLinea = sincronizadoYa;
+    await cargarDatosLocalesInmediatos();
+    if (sincronizadoYa) {
+      await refrescarDatosDesdeServidorSilencioso();
+    }
+    return (creados, sincronizadoYa);
+  }
+
+  Future<(RegistroOrdenoItem, bool)> registrarOrdenoIndividual({
+    required AnimalCache animal,
+    required String jornada,
+    required double cantidadLitros,
+  }) async {
+    final (item, sincronizadoYa) =
+        await repo.registrarOrdenoIndividualLocalYRemoto(
+      animal: animal,
+      jornada: jornada,
+      cantidadLitros: cantidadLitros,
+      nombreAutor: usuarioActual?.nombreCompleto,
+      permitirRed: !pausaManualSinSenal,
+    );
+    enLinea = sincronizadoYa;
+    await cargarDatosLocalesInmediatos();
+    if (sincronizadoYa) {
+      await refrescarDatosDesdeServidorSilencioso();
+    }
+    return (item, sincronizadoYa);
+  }
+
+  Future<(int, double, double, bool)> registrarOrdenoPorLote({
+    required Map<AnimalCache, double> litrosPorVaca,
+    required String jornada,
+  }) async {
+    final (proc, aptos, descarte, sincronizadoYa) =
+        await repo.registrarOrdenoLoteLocalYRemoto(
+      litrosPorVaca: litrosPorVaca,
+      jornada: jornada,
+      nombreAutor: usuarioActual?.nombreCompleto,
+      permitirRed: !pausaManualSinSenal,
+    );
+    enLinea = sincronizadoYa;
+    await cargarDatosLocalesInmediatos();
+    if (sincronizadoYa) {
+      await refrescarDatosDesdeServidorSilencioso();
+    }
+    return (proc, aptos, descarte, sincronizadoYa);
+  }
+
+  Future<(VentaLecheRegistro, bool)> despacharVentaLeche({
+    required String fechaDespachoIso,
+    required double litrosVendidos,
+    required double precioUnitarioLitro,
+    required String compradorDestino,
+  }) async {
+    if (!esAdmin) {
+      throw const ApiException(
+        'El despacho comercial del tanque es exclusivo del Administrador.',
+      );
+    }
+    final (venta, sincronizadoYa) = await repo.registrarVentaLecheLocalYRemota(
+      fechaDespachoIso: fechaDespachoIso,
+      litrosVendidos: litrosVendidos,
+      precioUnitarioLitro: precioUnitarioLitro,
+      compradorDestino: compradorDestino,
+      permitirRed: !pausaManualSinSenal,
+    );
+    enLinea = sincronizadoYa;
+    await cargarDatosLocalesInmediatos();
+    if (sincronizadoYa) {
+      await refrescarDatosDesdeServidorSilencioso();
+    }
+    return (venta, sincronizadoYa);
+  }
+
+  Future<(RegistroPesajeItem, String?, bool)> registrarPesajeManga({
+    required AnimalCache animal,
+    required double nuevoPesoKg,
+    required String fechaPesajeIso,
+  }) async {
+    final (pesaje, sugerencia, sincronizadoYa) =
+        await repo.registrarPesajeLocalYRemoto(
+      animal: animal,
+      nuevoPesoKg: nuevoPesoKg,
+      fechaPesajeIso: fechaPesajeIso,
+      permitirRed: !pausaManualSinSenal,
+    );
+    enLinea = sincronizadoYa;
+    await cargarDatosLocalesInmediatos();
+    if (sincronizadoYa) {
+      await refrescarDatosDesdeServidorSilencioso();
+    }
+    return (pesaje, sugerencia, sincronizadoYa);
+  }
+
+  // --- Operaciones del Sprint 4: Gestión Reproductiva y Partos con Alta Automática de Cría (Módulo 5) ---
+
+  Future<(EventoReproductivoItem, AnimalCache?, bool)>
+      registrarEventoReproductivo({
+    required AnimalCache hembra,
+    required String tipoEvento,
+    AnimalCache? machoReproductor,
+    String? codigoPajuelaToroExterno,
+    required String fechaEventoIso,
+    required String resultado,
+    String? observaciones,
+    DatosCriaDraft? datosCria,
+  }) async {
+    final (evento, criaCreada, sincronizadoYa) =
+        await repo.registrarEventoReproductivoLocalYRemoto(
+      hembra: hembra,
+      tipoEvento: tipoEvento,
+      machoReproductor: machoReproductor,
+      codigoPajuelaToroExterno: codigoPajuelaToroExterno,
+      fechaEventoIso: fechaEventoIso,
+      resultado: resultado,
+      observaciones: observaciones,
+      datosCria: datosCria,
+      nombreAutor: usuarioActual?.nombreCompleto,
+      permitirRed: !pausaManualSinSenal,
+    );
+    enLinea = sincronizadoYa;
+    await cargarDatosLocalesInmediatos();
+    if (sincronizadoYa) {
+      await refrescarDatosDesdeServidorSilencioso();
+    }
+    return (evento, criaCreada, sincronizadoYa);
   }
 }

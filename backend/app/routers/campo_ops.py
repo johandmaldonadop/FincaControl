@@ -379,9 +379,11 @@ def listar_eventos_reproductivos(limit: int = 50, user=Depends(get_current_user)
     rows = fetch_all(
         """
         SELECT er.*, h.numero_identificador AS numero_hembra, h.nombre_alias AS nombre_hembra,
+               m.numero_identificador AS numero_macho, m.nombre_alias AS nombre_macho,
                c.numero_identificador AS numero_cria, u.nombre_completo AS nombre_usuario
         FROM EVENTOS_REPRODUCTIVOS er
         JOIN ANIMALES h ON h.id_animal = er.id_hembra
+        LEFT JOIN ANIMALES m ON m.id_animal = er.id_macho
         LEFT JOIN ANIMALES c ON c.id_animal = er.id_cria_generada
         JOIN USUARIOS u ON u.id_usuario = er.id_usuario
         ORDER BY er.creado_en DESC LIMIT ?
@@ -423,6 +425,7 @@ def registrar_evento_reproductivo(body: ReproduccionCampoRequest, user=Depends(g
     nueva_condicion_madre = hembra["condicion_fisiologica"]
     nueva_prenada_madre = int(hembra["esta_prenada"])
     id_cria_generada = None
+    num_cria = None
     ts = now_ms()
     origen = (
         "OFFLINE_SINCRONIZADO"
@@ -455,22 +458,34 @@ def registrar_evento_reproductivo(body: ReproduccionCampoRequest, user=Depends(g
             (num_cria,),
         )
         if dup:
-            raise HTTPException(
-                status_code=409,
-                detail=f"El N° Identificador #{num_cria} de la cría ya existe en el censo activo.",
-            )
-        id_cria_generada = f"ani-{uuid.uuid4()}"
+            if origen == "OFFLINE_SINCRONIZADO":
+                num_cria = f"{num_cria}-PEND-{uuid.uuid4().hex[:3].upper()}"
+            else:
+                raise HTTPException(
+                    status_code=409,
+                    detail=f"El N° Identificador #{num_cria} de la cría ya existe en el censo activo.",
+                )
+        candidato_id = (body.datos_cria.id_animal or "").strip()
+        if candidato_id and not fetch_one("SELECT id_animal FROM ANIMALES WHERE id_animal = ?", (candidato_id,)):
+            id_cria_generada = candidato_id
+        else:
+            id_cria_generada = f"ani-{uuid.uuid4()}"
         nueva_condicion_madre = "Vaca parida"
         nueva_prenada_madre = 0
 
     id_repro = f"rep-{uuid.uuid4()}"
     conn = get_connection()
     try:
-        if id_cria_generada and body.datos_cria:
+        if id_cria_generada and body.datos_cria and num_cria:
             hierro_cria = (body.datos_cria.hierro or "").strip() or (
                 cfg["hierro_oficial"] if cfg else hembra["hierro"]
             )
             cond_cria = "Becerro" if body.datos_cria.sexo == "Macho" else "Becerra"
+            raza_row = fetch_one(
+                "SELECT id_raza FROM CATALOGO_RAZAS WHERE id_raza = ? OR LOWER(nombre_raza) = LOWER(?)",
+                (body.datos_cria.id_raza, body.datos_cria.id_raza),
+            )
+            id_raza_final = raza_row["id_raza"] if raza_row else hembra["id_raza"]
             conn.execute(
                 """
                 INSERT INTO ANIMALES (
@@ -481,11 +496,11 @@ def registrar_evento_reproductivo(body: ReproduccionCampoRequest, user=Depends(g
                 """,
                 (
                     id_cria_generada,
-                    body.datos_cria.numero_identificador.strip().lstrip("#"),
+                    num_cria,
                     hierro_cria,
                     body.datos_cria.nombre_alias.strip(),
                     body.datos_cria.sexo,
-                    body.datos_cria.id_raza,
+                    id_raza_final,
                     cond_cria,
                     hembra["id_animal"],
                     id_macho,

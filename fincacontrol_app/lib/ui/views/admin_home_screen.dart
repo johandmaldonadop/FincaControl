@@ -70,7 +70,7 @@ class AdminHomeScreen extends StatelessWidget {
                     bgColor: AgroColors.tankBg,
                     borderColor: AgroColors.tankBorder,
                     valueColor: AgroColors.tankText,
-                    onTap: () => onModuloPendiente('Ordeño y Tanque'),
+                    onTap: () => vm.navegarA(ModuloActivo.ordenoTanque),
                   ),
                   _KpiCard(
                     label: '🐄 Rebaño Activo',
@@ -79,7 +79,7 @@ class AdminHomeScreen extends StatelessWidget {
                     bgColor: Colors.white,
                     borderColor: AgroColors.borderSubtle,
                     valueColor: AgroColors.textMain,
-                    onTap: () => onModuloPendiente('Ganado (Censo)'),
+                    onTap: () => vm.navegarA(ModuloActivo.ganadoCenso),
                   ),
                   _KpiCard(
                     label: '🚨 En Retiro Sanitario',
@@ -88,7 +88,7 @@ class AdminHomeScreen extends StatelessWidget {
                     bgColor: const Color(0xFFFEF8F8),
                     borderColor: AgroColors.dangerBorder,
                     valueColor: AgroColors.dangerText,
-                    onTap: () => onModuloPendiente('Sanidad y Retiro'),
+                    onTap: () => vm.navegarA(ModuloActivo.sanidadRetiros),
                   ),
                   _KpiCard(
                     label: '💰 Utilidad en Caja',
@@ -129,6 +129,15 @@ class AdminHomeScreen extends StatelessWidget {
                 childAspectRatio: esPantallaAncha ? 1.45 : 1.18,
                 children: [
                   _QuickModuleTile(
+                    emoji: '🐄',
+                    titulo: 'Ganado (Censo)',
+                    subtitulo: 'Padrón, hoja de vida y venta en canal',
+                    iconBg: AgroColors.primaryLight,
+                    iconBorder: AgroColors.primaryBorder,
+                    activoEnEntrega: true,
+                    onTap: () => vm.navegarA(ModuloActivo.ganadoCenso),
+                  ),
+                  _QuickModuleTile(
                     emoji: '👥',
                     titulo: 'Usuarios y Roles',
                     subtitulo: 'Crear trabajadores, cargos y accesos',
@@ -152,7 +161,8 @@ class AdminHomeScreen extends StatelessWidget {
                     subtitulo: 'Registrar litros diarios y enfriamiento',
                     iconBg: const Color(0xFFEFF6FF),
                     iconBorder: const Color(0xFFBFDBFE),
-                    onTap: () => onModuloPendiente('Ordeño y Tanque'),
+                    activoEnEntrega: true,
+                    onTap: () => vm.navegarA(ModuloActivo.ordenoTanque),
                   ),
                   _QuickModuleTile(
                     emoji: '⚖️',
@@ -160,7 +170,8 @@ class AdminHomeScreen extends StatelessWidget {
                     subtitulo: 'Pesar ganado en manga y medir GDP',
                     iconBg: AgroColors.warningBg,
                     iconBorder: AgroColors.warningBorder,
-                    onTap: () => onModuloPendiente('Carne y Pesaje'),
+                    activoEnEntrega: true,
+                    onTap: () => vm.navegarA(ModuloActivo.pesajeCarne),
                   ),
                   _QuickModuleTile(
                     emoji: '🩺',
@@ -168,7 +179,8 @@ class AdminHomeScreen extends StatelessWidget {
                     subtitulo: 'Vacunas, tratamientos y cuarentena',
                     iconBg: AgroColors.dangerBg,
                     iconBorder: AgroColors.dangerBorder,
-                    onTap: () => onModuloPendiente('Sanidad y Retiro'),
+                    activoEnEntrega: true,
+                    onTap: () => vm.navegarA(ModuloActivo.sanidadRetiros),
                   ),
                   _QuickModuleTile(
                     emoji: '🧬',
@@ -176,15 +188,8 @@ class AdminHomeScreen extends StatelessWidget {
                     subtitulo: 'Montas, preñez, secado y partos',
                     iconBg: AgroColors.primaryLight,
                     iconBorder: AgroColors.primaryBorder,
-                    onTap: () => onModuloPendiente('Reproducción y Partos'),
-                  ),
-                  _QuickModuleTile(
-                    emoji: '🐄',
-                    titulo: 'Ganado (Censo)',
-                    subtitulo: 'Padrón de animales y hoja de vida',
-                    iconBg: AgroColors.primaryLight,
-                    iconBorder: AgroColors.primaryBorder,
-                    onTap: () => onModuloPendiente('Ganado (Censo)'),
+                    activoEnEntrega: true,
+                    onTap: () => vm.navegarA(ModuloActivo.reproduccionPartos),
                   ),
                   _QuickModuleTile(
                     emoji: '💰',
@@ -431,71 +436,93 @@ class _AlertBannerCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final borderLeft =
+    final accentColor =
         alerta.esCritica ? const Color(0xFFDC2626) : const Color(0xFFD97706);
+    final borderSideColor =
+        alerta.esCritica ? AgroColors.dangerBorder : AgroColors.warningBorder;
     final badgeBg =
         alerta.esCritica ? const Color(0xFFFEE2E2) : const Color(0xFFFEF3C7);
     final badgeText =
         alerta.esCritica ? AgroColors.dangerText : AgroColors.warningText;
 
     return Container(
-      padding: const EdgeInsets.all(15),
+      padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(14),
-        border: Border(
-          left: BorderSide(color: borderLeft, width: 5),
-          top: const BorderSide(color: AgroColors.borderSubtle),
-          right: const BorderSide(color: AgroColors.borderSubtle),
-          bottom: const BorderSide(color: AgroColors.borderSubtle),
-        ),
+        border: Border.all(color: borderSideColor, width: 1.5),
       ),
-      child: Column(
+      child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                decoration: BoxDecoration(
-                  color: badgeBg,
-                  borderRadius: BorderRadius.circular(5),
-                ),
-                child: Text(
-                  alerta.esCritica
-                      ? 'RETIRO SANITARIO ACTIVO'
-                      : 'SECADO PROGRAMADO (~60 DÍAS)',
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w800,
-                    color: badgeText,
-                  ),
-                ),
-              ),
-              Text(
-                alerta.etiquetaDerecha,
-                style: const TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
-                  color: AgroColors.textDim,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 6),
-          Text(
-            alerta.titulo,
-            style: const TextStyle(
-              fontSize: 15,
-              fontWeight: FontWeight.w800,
-              color: AgroColors.textMain,
+          Container(
+            width: 5,
+            height: 64,
+            decoration: BoxDecoration(
+              color: accentColor,
+              borderRadius: BorderRadius.circular(99),
             ),
           ),
-          const SizedBox(height: 3),
-          Text(
-            alerta.descripcion,
-            style: const TextStyle(fontSize: 13.5, color: AgroColors.textMuted),
+          const SizedBox(width: 11),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: badgeBg,
+                        borderRadius: BorderRadius.circular(5),
+                      ),
+                      child: Text(
+                        alerta.esCritica
+                            ? 'RETIRO SANITARIO ACTIVO'
+                            : 'SECADO PROGRAMADO (~60 DÍAS)',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w800,
+                          color: badgeText,
+                        ),
+                      ),
+                    ),
+                    Text(
+                      alerta.etiquetaDerecha,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: AgroColors.textDim,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  alerta.titulo,
+                  style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w800,
+                    color: AgroColors.textMain,
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  alerta.descripcion,
+                  style: const TextStyle(
+                    fontSize: 13.5,
+                    color: AgroColors.textMuted,
+                  ),
+                ),
+              ],
+            ),
           ),
         ],
       ),

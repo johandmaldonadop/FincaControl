@@ -4,7 +4,12 @@ import '../core/agro_theme.dart';
 import '../view_models/app_view_model.dart';
 import 'admin_home_screen.dart';
 import 'configuracion_screen.dart';
+import 'ganado_censo_screen.dart';
 import 'operador_home_screen.dart';
+import 'ordeno_tanque_screen.dart';
+import 'pesaje_carne_screen.dart';
+import 'reproduccion_screen.dart';
+import 'sanidad_screen.dart';
 import 'usuarios_screen.dart';
 
 class AppShellScreen extends StatefulWidget {
@@ -74,6 +79,16 @@ class _AppShellScreenState extends State<AppShellScreen> {
           vm: vm,
           onModuloPendiente: _mostrarAvisoModuloSiguienteFase,
         );
+      case ModuloActivo.ganadoCenso:
+        cuerpo = GanadoCensoScreen(vm: vm);
+      case ModuloActivo.sanidadRetiros:
+        cuerpo = SanidadScreen(vm: vm);
+      case ModuloActivo.ordenoTanque:
+        cuerpo = OrdenoTanqueScreen(vm: vm);
+      case ModuloActivo.pesajeCarne:
+        cuerpo = PesajeCarneScreen(vm: vm);
+      case ModuloActivo.reproduccionPartos:
+        cuerpo = ReproduccionScreen(vm: vm);
       case ModuloActivo.usuariosRoles:
         cuerpo = UsuariosScreen(vm: vm);
       case ModuloActivo.configuracionFinca:
@@ -302,19 +317,11 @@ class _AppShellScreenState extends State<AppShellScreen> {
                   : ModuloActivo.terminalOperador,
             );
           } else if (idx == 1) {
-            if (esAdmin) {
-              vm.navegarA(ModuloActivo.usuariosRoles);
-            } else {
-              _mostrarAvisoModuloSiguienteFase('Ganado (Padrón Completo)');
-            }
+            vm.navegarA(ModuloActivo.ganadoCenso);
           } else if (idx == 2) {
-            if (esAdmin) {
-              vm.navegarA(ModuloActivo.configuracionFinca);
-            } else {
-              _mostrarAvisoModuloSiguienteFase('Ordeño y Tanque');
-            }
+            vm.navegarA(ModuloActivo.ordenoTanque);
           } else if (idx == 3) {
-            _confirmarCerrarSesion();
+            vm.navegarA(ModuloActivo.sanidadRetiros);
           }
         },
         destinations: [
@@ -326,22 +333,16 @@ class _AppShellScreenState extends State<AppShellScreen> {
             label: esAdmin ? 'Inicio' : 'Terminal',
           ),
           NavigationDestination(
-            icon: Text(
-              esAdmin ? '👥' : '🐄',
-              style: const TextStyle(fontSize: 20),
-            ),
-            label: esAdmin ? 'Usuarios' : 'Padrón',
-          ),
-          NavigationDestination(
-            icon: Text(
-              esAdmin ? '⚙️' : '🥛',
-              style: const TextStyle(fontSize: 20),
-            ),
-            label: esAdmin ? 'Config.' : 'Leche',
+            icon: const Text('🐄', style: TextStyle(fontSize: 20)),
+            label: esAdmin ? 'Ganado' : 'Padrón',
           ),
           const NavigationDestination(
-            icon: Text('🚪', style: TextStyle(fontSize: 20)),
-            label: 'Salir',
+            icon: Text('🥛', style: TextStyle(fontSize: 20)),
+            label: 'Leche',
+          ),
+          const NavigationDestination(
+            icon: Text('🩺', style: TextStyle(fontSize: 20)),
+            label: 'Sanidad',
           ),
         ],
       ),
@@ -352,11 +353,17 @@ class _AppShellScreenState extends State<AppShellScreen> {
     switch (vm.moduloActual) {
       case ModuloActivo.inicioAdmin:
       case ModuloActivo.terminalOperador:
-        return 0;
+      case ModuloActivo.pesajeCarne:
+      case ModuloActivo.reproduccionPartos:
       case ModuloActivo.usuariosRoles:
-        return 1;
       case ModuloActivo.configuracionFinca:
+        return 0;
+      case ModuloActivo.ganadoCenso:
+        return 1;
+      case ModuloActivo.ordenoTanque:
         return 2;
+      case ModuloActivo.sanidadRetiros:
+        return 3;
     }
   }
 }
@@ -461,6 +468,46 @@ class _SideNavDrawer extends StatelessWidget {
                     },
                   ),
                   _DrawerTile(
+                    titulo: '🐄 Ganado (Censo y Canal)',
+                    activo: vm.moduloActual == ModuloActivo.ganadoCenso,
+                    onTap: () {
+                      Navigator.pop(context);
+                      vm.navegarA(ModuloActivo.ganadoCenso);
+                    },
+                  ),
+                  _DrawerTile(
+                    titulo: '🥛 Ordeño y Tanque',
+                    activo: vm.moduloActual == ModuloActivo.ordenoTanque,
+                    onTap: () {
+                      Navigator.pop(context);
+                      vm.navegarA(ModuloActivo.ordenoTanque);
+                    },
+                  ),
+                  _DrawerTile(
+                    titulo: '⚖️ Carne y Pesaje (GDP)',
+                    activo: vm.moduloActual == ModuloActivo.pesajeCarne,
+                    onTap: () {
+                      Navigator.pop(context);
+                      vm.navegarA(ModuloActivo.pesajeCarne);
+                    },
+                  ),
+                  _DrawerTile(
+                    titulo: '🩺 Sanidad y Retiro',
+                    activo: vm.moduloActual == ModuloActivo.sanidadRetiros,
+                    onTap: () {
+                      Navigator.pop(context);
+                      vm.navegarA(ModuloActivo.sanidadRetiros);
+                    },
+                  ),
+                  _DrawerTile(
+                    titulo: '🧬 Reproducción y Partos',
+                    activo: vm.moduloActual == ModuloActivo.reproduccionPartos,
+                    onTap: () {
+                      Navigator.pop(context);
+                      vm.navegarA(ModuloActivo.reproduccionPartos);
+                    },
+                  ),
+                  _DrawerTile(
                     titulo: '👥 Usuarios y Roles',
                     activo: vm.moduloActual == ModuloActivo.usuariosRoles,
                     onTap: () {
@@ -485,64 +532,70 @@ class _SideNavDrawer extends StatelessWidget {
                       vm.navegarA(ModuloActivo.terminalOperador);
                     },
                   ),
+                  _DrawerTile(
+                    titulo: '🐄 Padrón de Ganado',
+                    activo: vm.moduloActual == ModuloActivo.ganadoCenso,
+                    onTap: () {
+                      Navigator.pop(context);
+                      vm.navegarA(ModuloActivo.ganadoCenso);
+                    },
+                  ),
+                  _DrawerTile(
+                    titulo: '🥛 Ordeño Diario',
+                    activo: vm.moduloActual == ModuloActivo.ordenoTanque,
+                    onTap: () {
+                      Navigator.pop(context);
+                      vm.navegarA(ModuloActivo.ordenoTanque);
+                    },
+                  ),
+                  _DrawerTile(
+                    titulo: '⚖️ Pesaje en Manga (GDP)',
+                    activo: vm.moduloActual == ModuloActivo.pesajeCarne,
+                    onTap: () {
+                      Navigator.pop(context);
+                      vm.navegarA(ModuloActivo.pesajeCarne);
+                    },
+                  ),
+                  _DrawerTile(
+                    titulo: '🩺 Sanidad y Retiro',
+                    activo: vm.moduloActual == ModuloActivo.sanidadRetiros,
+                    onTap: () {
+                      Navigator.pop(context);
+                      vm.navegarA(ModuloActivo.sanidadRetiros);
+                    },
+                  ),
+                  _DrawerTile(
+                    titulo: '🧬 Reproducción y Partos',
+                    activo: vm.moduloActual == ModuloActivo.reproduccionPartos,
+                    onTap: () {
+                      Navigator.pop(context);
+                      vm.navegarA(ModuloActivo.reproduccionPartos);
+                    },
+                  ),
                 ],
-                const Divider(height: 24),
-                const Padding(
-                  padding: EdgeInsets.fromLTRB(12, 0, 12, 6),
-                  child: Text(
-                    'SIGUIENTE ITERACIÓN (PUNTO 5)',
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w800,
-                      color: AgroColors.textDim,
+                if (esAdmin) ...[
+                  const Divider(height: 24),
+                  const Padding(
+                    padding: EdgeInsets.fromLTRB(12, 0, 12, 6),
+                    child: Text(
+                      'PRÓXIMO MÓDULO (SPRINT 5)',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w800,
+                        color: AgroColors.textDim,
+                      ),
                     ),
                   ),
-                ),
-                _DrawerTile(
-                  titulo: '🥛 Ordeño y Tanque',
-                  activo: false,
-                  pendiente: true,
-                  onTap: () {
-                    Navigator.pop(context);
-                    onModuloPendiente('Ordeño y Tanque');
-                  },
-                ),
-                _DrawerTile(
-                  titulo: '⚖️ Carne y Pesaje',
-                  activo: false,
-                  pendiente: true,
-                  onTap: () {
-                    Navigator.pop(context);
-                    onModuloPendiente('Carne y Pesaje');
-                  },
-                ),
-                _DrawerTile(
-                  titulo: '🩺 Sanidad y Retiro',
-                  activo: false,
-                  pendiente: true,
-                  onTap: () {
-                    Navigator.pop(context);
-                    onModuloPendiente('Sanidad y Retiro');
-                  },
-                ),
-                _DrawerTile(
-                  titulo: '🧬 Reproducción y Partos',
-                  activo: false,
-                  pendiente: true,
-                  onTap: () {
-                    Navigator.pop(context);
-                    onModuloPendiente('Reproducción y Partos');
-                  },
-                ),
-                _DrawerTile(
-                  titulo: '🐄 Ganado (Censo)',
-                  activo: false,
-                  pendiente: true,
-                  onTap: () {
-                    Navigator.pop(context);
-                    onModuloPendiente('Ganado (Censo)');
-                  },
-                ),
+                  _DrawerTile(
+                    titulo: '💰 Caja, Costos y Auditoría',
+                    activo: false,
+                    pendiente: true,
+                    onTap: () {
+                      Navigator.pop(context);
+                      onModuloPendiente('Caja, Costos e Historial');
+                    },
+                  ),
+                ],
               ],
             ),
           ),

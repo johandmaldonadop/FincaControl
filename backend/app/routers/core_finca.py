@@ -275,7 +275,7 @@ def crear_animal_manual(body: CrearAnimalRequest, admin=Depends(require_admin)):
         if p:
             id_padre = p["id_animal"]
 
-    id_animal = f"ani-{uuid.uuid4()}"
+    id_animal = (body.id_animal or "").strip() or f"ani-{uuid.uuid4()}"
     ts = now_ms()
 
     conn = get_connection()
