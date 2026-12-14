@@ -3,7 +3,9 @@ import 'package:material_ui/material_ui.dart';
 import '../core/agro_theme.dart';
 import '../view_models/app_view_model.dart';
 import 'admin_home_screen.dart';
+import 'auditoria_screen.dart';
 import 'configuracion_screen.dart';
+import 'finanzas_screen.dart';
 import 'ganado_censo_screen.dart';
 import 'operador_home_screen.dart';
 import 'ordeno_tanque_screen.dart';
@@ -89,6 +91,10 @@ class _AppShellScreenState extends State<AppShellScreen> {
         cuerpo = PesajeCarneScreen(vm: vm);
       case ModuloActivo.reproduccionPartos:
         cuerpo = ReproduccionScreen(vm: vm);
+      case ModuloActivo.finanzasCaja:
+        cuerpo = FinanzasScreen(vm: vm);
+      case ModuloActivo.auditoriaHistorial:
+        cuerpo = AuditoriaScreen(vm: vm);
       case ModuloActivo.usuariosRoles:
         cuerpo = UsuariosScreen(vm: vm);
       case ModuloActivo.configuracionFinca:
@@ -355,6 +361,8 @@ class _AppShellScreenState extends State<AppShellScreen> {
       case ModuloActivo.terminalOperador:
       case ModuloActivo.pesajeCarne:
       case ModuloActivo.reproduccionPartos:
+      case ModuloActivo.finanzasCaja:
+      case ModuloActivo.auditoriaHistorial:
       case ModuloActivo.usuariosRoles:
       case ModuloActivo.configuracionFinca:
         return 0;
@@ -508,6 +516,22 @@ class _SideNavDrawer extends StatelessWidget {
                     },
                   ),
                   _DrawerTile(
+                    titulo: '💰 Caja y Costos (\$/L)',
+                    activo: vm.moduloActual == ModuloActivo.finanzasCaja,
+                    onTap: () {
+                      Navigator.pop(context);
+                      vm.navegarA(ModuloActivo.finanzasCaja);
+                    },
+                  ),
+                  _DrawerTile(
+                    titulo: '📜 Historial de Auditoría',
+                    activo: vm.moduloActual == ModuloActivo.auditoriaHistorial,
+                    onTap: () {
+                      Navigator.pop(context);
+                      vm.navegarA(ModuloActivo.auditoriaHistorial);
+                    },
+                  ),
+                  _DrawerTile(
                     titulo: '👥 Usuarios y Roles',
                     activo: vm.moduloActual == ModuloActivo.usuariosRoles,
                     onTap: () {
@@ -573,29 +597,6 @@ class _SideNavDrawer extends StatelessWidget {
                     },
                   ),
                 ],
-                if (esAdmin) ...[
-                  const Divider(height: 24),
-                  const Padding(
-                    padding: EdgeInsets.fromLTRB(12, 0, 12, 6),
-                    child: Text(
-                      'PRÓXIMO MÓDULO (SPRINT 5)',
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w800,
-                        color: AgroColors.textDim,
-                      ),
-                    ),
-                  ),
-                  _DrawerTile(
-                    titulo: '💰 Caja, Costos y Auditoría',
-                    activo: false,
-                    pendiente: true,
-                    onTap: () {
-                      Navigator.pop(context);
-                      onModuloPendiente('Caja, Costos e Historial');
-                    },
-                  ),
-                ],
               ],
             ),
           ),
@@ -623,13 +624,11 @@ class _SideNavDrawer extends StatelessWidget {
 class _DrawerTile extends StatelessWidget {
   final String titulo;
   final bool activo;
-  final bool pendiente;
   final VoidCallback onTap;
 
   const _DrawerTile({
     required this.titulo,
     required this.activo,
-    this.pendiente = false,
     required this.onTap,
   });
 
@@ -646,21 +645,10 @@ class _DrawerTile extends StatelessWidget {
           style: TextStyle(
             fontSize: 15,
             fontWeight: activo ? FontWeight.w800 : FontWeight.w600,
-            color: pendiente
-                ? AgroColors.textDim
-                : (activo ? AgroColors.primaryDark : AgroColors.textMain),
+            color: activo ? AgroColors.primaryDark : AgroColors.textMain,
           ),
         ),
-        trailing: pendiente
-            ? const Text(
-                'Próx.',
-                style: TextStyle(
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w700,
-                  color: AgroColors.textDim,
-                ),
-              )
-            : const Icon(Icons.chevron_right, size: 18),
+        trailing: const Icon(Icons.chevron_right, size: 18),
       ),
     );
   }

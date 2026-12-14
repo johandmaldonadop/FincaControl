@@ -539,4 +539,110 @@ void main() {
     expect(find.text('Sanidad y Tiempos de Retiro'), findsOneWidget);
     expect(find.text('Reproducción y Partos'), findsOneWidget);
   });
+
+  test(
+      'Sprint 5 (Módulos 6 y 7): Flujo de caja, costo directo \$/L, auditoría inmutable y bloqueo RBAC a Operador',
+      () async {
+    SharedPreferences.setMockInitialValues({});
+    final repo = FincaRepository(
+      api: ApiService(initialBaseUrl: 'http://127.0.0.1:59999'),
+      localDb: LocalSqliteService(usarMemoria: true),
+    );
+    final vm = AppViewModel(repo: repo, habilitarMonitorAutomatico: false);
+    await vm.inicializar();
+    await vm.finalizarOnboardingEnModoLocal(
+      nombreCompleto: 'Admin Finanzas',
+      cedulaTelefono: '',
+      cargoFinca: 'Propietario',
+      identificadorAcceso: 'adminfin',
+      credencial: '123456',
+      datosFinca: const ConfiguracionFinca(
+        nombreFinca: 'Hato Rentable',
+        hierroOficial: 'HR',
+        propositoPrincipal: 'Doble Propósito',
+        ubicacion: 'Zulia',
+        capacidadTanqueLitros: 2000,
+        precioRefLeche: 0.50,
+        precioRefCarneKg: 2.00,
+      ),
+    );
+
+    final raza = vm.razas.first;
+    final hoyIso = DateTime.now().toIso8601String().substring(0, 10);
+    final (vaca, _) = await vm.registrarAnimalCenso(
+      numeroIdentificador: '010',
+      hierro: 'HR',
+      nombreAlias: 'Lucero',
+      sexo: 'Hembra',
+      raza: raza,
+      proposito: 'Doble Propósito',
+      condicionFisiologica: 'Vaca parida',
+      estaPrenada: false,
+      pesoActualKg: 460,
+    );
+
+    // 1. Ordeñar 20 L aptos y despachar 15 L a $0.50/L ($7.50 acreditado automático en caja)
+    await vm.registrarOrdenoIndividual(
+      animal: vaca,
+      jornada: 'Mañana',
+      cantidadLitros: 20.0,
+    );
+    await vm.despacharVentaLeche(
+      fechaDespachoIso: hoyIso,
+      litrosVendidos: 15.0,
+      precioUnitarioLitro: 0.50,
+      compradorDestino: 'Quesera Central',
+    );
+
+    // 2. Registrar gasto operativo directo de $4.00
+    await vm.registrarTransaccionFinanciera(
+      tipoMovimiento: 'Egreso',
+      categoria: 'Alimentación y Suplementos',
+      monto: 4.00,
+      fechaTransaccionIso: hoyIso,
+      descripcion: 'Saco de sal mineralizada',
+    );
+
+    expect(vm.resumenFinanciero.totalIngresos, 7.50);
+    expect(vm.resumenFinanciero.totalEgresos, 4.00);
+    expect(vm.resumenFinanciero.utilidadNeta, 3.50);
+    expect(vm.resumenFinanciero.totalLitrosProducidos, 20.0);
+    expect(vm.resumenFinanciero.costoDirectoPorLitro, 0.20);
+    expect(vm.libroFinanciero.length, 2);
+
+    // 3. Bitácora de auditoría refleja acciones pendientes en modo local
+    expect(vm.historialAuditoria, isNotEmpty);
+    expect(
+      vm.historialAuditoria.any((e) => e.modulo == 'Finanzas'),
+      isTrue,
+    );
+
+    // 4. Control RBAC estricto: un Operador no puede entrar a Finanzas ni Auditoría
+    await vm.crearNuevoUsuario(
+      nombreCompleto: 'Carlos Peón',
+      cedulaTelefono: '',
+      cargoFinca: 'Ordeñador',
+      identificadorAcceso: 'carlos',
+      pin: '2222',
+      rol: RolUsuario.operador,
+    );
+    await vm.cerrarSesion();
+    await vm.login('carlos', '2222');
+
+    vm.navegarA(ModuloActivo.finanzasCaja);
+    expect(vm.moduloActual, ModuloActivo.terminalOperador);
+    vm.navegarA(ModuloActivo.auditoriaHistorial);
+    expect(vm.moduloActual, ModuloActivo.terminalOperador);
+
+    expect(
+      () => vm.registrarTransaccionFinanciera(
+        tipoMovimiento: 'Egreso',
+        categoria: 'Otros Egresos',
+        monto: 10.0,
+        fechaTransaccionIso: hoyIso,
+        descripcion: 'Intento no autorizado',
+      ),
+      throwsA(isA<ApiException>()),
+    );
+  });
 }

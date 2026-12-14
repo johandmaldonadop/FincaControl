@@ -13,6 +13,8 @@ enum ModuloActivo {
   ordenoTanque,
   pesajeCarne,
   reproduccionPartos,
+  finanzasCaja,
+  auditoriaHistorial,
   usuariosRoles,
   configuracionFinca,
 }
@@ -55,6 +57,16 @@ class AppViewModel extends ChangeNotifier {
   List<VentaLecheRegistro> historialVentasLeche = [];
   List<RegistroPesajeItem> historialPesajes = [];
   List<EventoReproductivoItem> historialReproduccion = [];
+  ResumenFinancieroKpis resumenFinanciero = const ResumenFinancieroKpis(
+    totalIngresos: 0.0,
+    totalEgresos: 0.0,
+    utilidadNeta: 0.0,
+    margenOperativoPct: 0.0,
+    totalLitrosProducidos: 0.0,
+    costoDirectoPorLitro: 0.0,
+  );
+  List<TransaccionFinancieraItem> libroFinanciero = [];
+  List<RegistroAuditoriaItem> historialAuditoria = [];
 
   // Estado del buscador de corral (Operador) y del Censo Bovino (Módulo 2)
   String busquedaCorral = '';
@@ -132,6 +144,11 @@ class AppViewModel extends ChangeNotifier {
     if (esAdmin) {
       historialVentasCanal = await repo.leerVentasCanalCacheadas();
       historialVentasLeche = await repo.leerVentasLecheCacheadas();
+      libroFinanciero = await repo.leerFinanzasCacheadas();
+      resumenFinanciero = await repo.construirResumenFinancieroLocal();
+      historialAuditoria = await repo.construirAuditoriaCombinadaLocal(
+        usuarioActual: usuarioActual,
+      );
       resumenAdmin = await repo.construirResumenLocalActual();
     }
     notifyListeners();
@@ -212,6 +229,18 @@ class AppViewModel extends ChangeNotifier {
         final ventasLecheRemotas = await repo.api.listarVentasLeche();
         historialVentasLeche = ventasLecheRemotas;
         await repo.guardarVentasLecheCache(ventasLecheRemotas);
+
+        final (finKpis, finTxs) =
+            await repo.api.obtenerFinanzasResumenYLibro();
+        resumenFinanciero = finKpis;
+        libroFinanciero = finTxs;
+        await repo.guardarFinanzasCache(finTxs);
+
+        final audRemota = await repo.api.consultarHistorialAuditoria();
+        await repo.guardarAuditoriaCache(audRemota);
+        historialAuditoria = await repo.construirAuditoriaCombinadaLocal(
+          usuarioActual: usuarioActual,
+        );
       }
       notifyListeners();
     } catch (_) {
@@ -826,5 +855,37 @@ class AppViewModel extends ChangeNotifier {
       await refrescarDatosDesdeServidorSilencioso();
     }
     return (evento, criaCreada, sincronizadoYa);
+  }
+
+  // --- Operaciones del Sprint 5: Caja/Costos (Módulo 6) y Auditoría Inmutable (Módulo 7) ---
+
+  Future<(TransaccionFinancieraItem, bool)> registrarTransaccionFinanciera({
+    required String tipoMovimiento,
+    required String categoria,
+    required double monto,
+    required String fechaTransaccionIso,
+    required String descripcion,
+  }) async {
+    if (!esAdmin) {
+      throw const ApiException(
+        'Acceso denegado: el control financiero y de costos es exclusivo del Administrador.',
+      );
+    }
+    final (item, sincronizadoYa) =
+        await repo.registrarTransaccionFinancieraLocalYRemota(
+      tipoMovimiento: tipoMovimiento,
+      categoria: categoria,
+      monto: monto,
+      fechaTransaccionIso: fechaTransaccionIso,
+      descripcion: descripcion,
+      nombreAutor: usuarioActual?.nombreCompleto,
+      permitirRed: !pausaManualSinSenal,
+    );
+    enLinea = sincronizadoYa;
+    await cargarDatosLocalesInmediatos();
+    if (sincronizadoYa) {
+      await refrescarDatosDesdeServidorSilencioso();
+    }
+    return (item, sincronizadoYa);
   }
 }

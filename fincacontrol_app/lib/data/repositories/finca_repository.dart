@@ -348,6 +348,143 @@ class FincaRepository {
     );
   }
 
+  Future<List<TransaccionFinancieraItem>> leerFinanzasCacheadas() async {
+    final raw = await localDb.leerReferenciaJson('FINANZAS_TX_CACHE');
+    if (raw == null || raw.isEmpty) return [];
+    final list = jsonDecode(raw) as List<dynamic>;
+    return list
+        .map(
+          (e) => TransaccionFinancieraItem.fromJson(e as Map<String, dynamic>),
+        )
+        .toList();
+  }
+
+  Future<void> guardarFinanzasCache(
+    List<TransaccionFinancieraItem> items,
+  ) async {
+    await localDb.guardarReferenciaJson(
+      'FINANZAS_TX_CACHE',
+      items.map((e) => e.toJson()).toList(),
+    );
+  }
+
+  Future<List<RegistroAuditoriaItem>> leerAuditoriaCacheada() async {
+    final raw = await localDb.leerReferenciaJson('AUDITORIA_HIST_CACHE');
+    if (raw == null || raw.isEmpty) return [];
+    final list = jsonDecode(raw) as List<dynamic>;
+    return list
+        .map((e) => RegistroAuditoriaItem.fromJson(e as Map<String, dynamic>))
+        .toList();
+  }
+
+  Future<void> guardarAuditoriaCache(
+    List<RegistroAuditoriaItem> items,
+  ) async {
+    await localDb.guardarReferenciaJson(
+      'AUDITORIA_HIST_CACHE',
+      items.map((e) => e.toJson()).toList(),
+    );
+  }
+
+  Future<ResumenFinancieroKpis> construirResumenFinancieroLocal() async {
+    final txs = await leerFinanzasCacheadas();
+    final ordenos = await leerOrdenosCacheados();
+    double totalLitros = 0.0;
+    for (final o in ordenos) {
+      totalLitros += o.cantidadLitros;
+    }
+    return ResumenFinancieroKpis.calcular(
+      transacciones: txs,
+      totalLitrosProducidos: totalLitros,
+    );
+  }
+
+  Future<List<RegistroAuditoriaItem>> construirAuditoriaCombinadaLocal({
+    UsuarioSistema? usuarioActual,
+  }) async {
+    final base = await leerAuditoriaCacheada();
+    final sintetizados = <RegistroAuditoriaItem>[];
+    for (final op in _colaFifo.toList().reversed) {
+      final ts = DateTime.tryParse(op.fechaHoraCapturaIso)
+              ?.millisecondsSinceEpoch ??
+          DateTime.now().millisecondsSinceEpoch;
+      final p = op.payload;
+      final resumen = p.entries
+          .where((e) => e.value != null && e.key != 'credencial')
+          .take(3)
+          .map((e) => '${e.key}: ${e.value}')
+          .join(' • ');
+      sintetizados.add(
+        RegistroAuditoriaItem(
+          idEventoAuditoria: 'loc-${op.claveEnvioOrigen}',
+          nombreUsuario: usuarioActual?.nombreCompleto ?? 'Usuario Local',
+          identificadorAcceso: usuarioActual?.identificadorAcceso ?? 'local',
+          rolMomento: usuarioActual?.rol.apiValue ?? 'OPERADOR',
+          modulo: _moduloParaOperacionCola(op.tipoOperacion),
+          tipoAccion: _etiquetaAccionCola(op.tipoOperacion),
+          entidadAfectada: op.tipoOperacion,
+          origenConectividad: 'LOCAL_PENDIENTE',
+          fechaHoraServidorMs: ts,
+          resumenDatos: resumen,
+        ),
+      );
+    }
+    return [...sintetizados, ...base];
+  }
+
+  String _moduloParaOperacionCola(String tipo) {
+    switch (tipo) {
+      case 'ORDENO':
+        return 'Ordeño';
+      case 'PESAJE':
+        return 'Pesaje';
+      case 'SANIDAD':
+        return 'Sanidad';
+      case 'REPRODUCCION':
+        return 'Reproducción';
+      case 'CREAR_ANIMAL':
+        return 'Ganado';
+      case 'VENTA_CANAL':
+        return 'Ventas Canal';
+      case 'VENTA_LECHE':
+        return 'Ventas Leche';
+      case 'TRANSACCION_FINANCIERA':
+        return 'Finanzas';
+      case 'CREAR_USUARIO':
+      case 'ACTUALIZAR_USUARIO':
+      case 'ESTADO_USUARIO':
+        return 'Usuarios';
+      case 'CONFIGURACION':
+      case 'CREAR_RAZA':
+        return 'Configuración';
+      default:
+        return 'Sistema';
+    }
+  }
+
+  String _etiquetaAccionCola(String tipo) {
+    switch (tipo) {
+      case 'ORDENO':
+        return 'Registro de Ordeño (Cola Local)';
+      case 'PESAJE':
+        return 'Pesaje en Manga (Cola Local)';
+      case 'SANIDAD':
+        return 'Evento Sanitario (Cola Local)';
+      case 'REPRODUCCION':
+        return 'Evento Reproductivo / Parto (Cola Local)';
+      case 'CREAR_ANIMAL':
+        return 'Alta de Ejemplar en Censo';
+      case 'VENTA_CANAL':
+        return 'Liquidación en Canal';
+      case 'VENTA_LECHE':
+        return 'Despacho Comercial de Leche';
+      case 'TRANSACCION_FINANCIERA':
+        return 'Asiento de Caja / Costo Directo';
+      default:
+        return tipo;
+    }
+  }
+
   Future<ResumenEjecutivoAdmin> construirResumenLocalActual() async {
     final cfg = await leerConfiguracionCacheada();
     final previo = await leerResumenAdminCacheado();
@@ -386,6 +523,13 @@ class FincaRepository {
       previoCacheado: previo,
     );
 
+    final finanzasLocal = await leerFinanzasCacheadas();
+    double utilidadFinal = baseResumen.utilidadEnCajaUsd;
+    if (finanzasLocal.isNotEmpty) {
+      final kpisFin = await construirResumenFinancieroLocal();
+      utilidadFinal = kpisFin.utilidadNeta;
+    }
+
     return ResumenEjecutivoAdmin(
       lecheEnTanqueLitros:
           litrosTanqueLocal ?? baseResumen.lecheEnTanqueLitros,
@@ -397,7 +541,7 @@ class FincaRepository {
       hembrasPrenadas: baseResumen.hembrasPrenadas,
       beneficiadosEnCanal: baseResumen.beneficiadosEnCanal,
       animalesEnRetiroSanitario: baseResumen.animalesEnRetiroSanitario,
-      utilidadEnCajaUsd: baseResumen.utilidadEnCajaUsd,
+      utilidadEnCajaUsd: utilidadFinal,
       alertas: baseResumen.alertas,
     );
   }
@@ -1088,6 +1232,18 @@ class FincaRepository {
             );
             await localDb.eliminarDeCola(op.claveEnvioOrigen);
             subidos++;
+          case 'TRANSACCION_FINANCIERA':
+            await api.registrarTransaccionFinanciera(
+              tipoMovimiento:
+                  op.payload['tipo_movimiento']?.toString() ?? 'Egreso',
+              categoria: op.payload['categoria']?.toString() ?? 'Otros Egresos',
+              monto: (op.payload['monto'] as num?)?.toDouble() ?? 0.0,
+              fechaTransaccion:
+                  op.payload['fecha_transaccion']?.toString() ?? '',
+              descripcion: op.payload['descripcion']?.toString() ?? '',
+            );
+            await localDb.eliminarDeCola(op.claveEnvioOrigen);
+            subidos++;
           case 'ORDENO':
           case 'PESAJE':
           case 'SANIDAD':
@@ -1368,10 +1524,25 @@ class FincaRepository {
     _mapaPadronPorNumero.remove(animal.numeroIdentificador);
     _retirosActivosSet.remove(animal.numeroIdentificador);
 
-    // 2. Guarda en historial local de ventas en canal
+    // 2. Guarda en historial local de ventas en canal y acredita ingreso en caja local
     final previas = await leerVentasCanalCacheadas();
     final actualizadas = [registro, ...previas];
     await guardarVentasCanalCache(actualizadas);
+
+    final finPrevias = await leerFinanzasCacheadas();
+    await guardarFinanzasCache([
+      TransaccionFinancieraItem(
+        idTransaccion: 'trx-${_uuid.v4()}',
+        tipoMovimiento: 'Ingreso',
+        categoria: 'Venta de Ganado / Canal',
+        monto: montoTotal,
+        fechaTransaccion: fechaIso,
+        descripcion:
+            'Beneficio en canal de #${animal.numeroIdentificador} (${animal.nombreAlias}) • ${pesoVivoKg.toStringAsFixed(0)} kg -> ${registro.compradorMatadero}',
+        pendienteSync: true,
+      ),
+      ...finPrevias,
+    ]);
 
     // 3. Encola para sincronización FIFO con SQLite Cloud
     await encolarOperacionPendiente(
@@ -1678,6 +1849,21 @@ class FincaRepository {
     final previas = await leerVentasLecheCacheadas();
     await guardarVentasLecheCache([venta, ...previas]);
 
+    final finPrevias = await leerFinanzasCacheadas();
+    await guardarFinanzasCache([
+      TransaccionFinancieraItem(
+        idTransaccion: 'trx-${_uuid.v4()}',
+        tipoMovimiento: 'Ingreso',
+        categoria: 'Venta de Leche',
+        monto: montoTotal,
+        fechaTransaccion: fIso,
+        descripcion:
+            'Despacho ${litrosVendidos.toStringAsFixed(1)} L a \$${precioUnitarioLitro.toStringAsFixed(2)}/L -> ${venta.compradorDestino}',
+        pendienteSync: true,
+      ),
+      ...finPrevias,
+    ]);
+
     await encolarOperacionPendiente(
       tipoOperacion: 'VENTA_LECHE',
       endpointDestino: '/api/v1/ventas/leche',
@@ -1943,5 +2129,63 @@ class FincaRepository {
       return (evento, criaCreada, true);
     }
     return (evento, criaCreada, false);
+  }
+
+  // --- Operaciones del Sprint 5: Caja y Costos Directos (Módulo 6) ---
+
+  Future<(TransaccionFinancieraItem, bool)>
+      registrarTransaccionFinancieraLocalYRemota({
+    required String tipoMovimiento,
+    required String categoria,
+    required double monto,
+    required String fechaTransaccionIso,
+    required String descripcion,
+    String? nombreAutor,
+    required bool permitirRed,
+  }) async {
+    if (monto <= 0) {
+      throw const ApiException('El monto debe ser mayor a 0.');
+    }
+    if (descripcion.trim().isEmpty) {
+      throw const ApiException(
+        'Ingresa un concepto o descripción del movimiento.',
+      );
+    }
+
+    final fIso = fechaTransaccionIso.length >= 10
+        ? fechaTransaccionIso.substring(0, 10)
+        : DateTime.now().toIso8601String().substring(0, 10);
+
+    final item = TransaccionFinancieraItem(
+      idTransaccion: 'trx-${_uuid.v4()}',
+      tipoMovimiento: tipoMovimiento,
+      categoria: categoria.trim(),
+      monto: double.parse(monto.toStringAsFixed(2)),
+      fechaTransaccion: fIso,
+      descripcion: descripcion.trim(),
+      nombreUsuario: nombreAutor,
+      pendienteSync: true,
+    );
+
+    final previas = await leerFinanzasCacheadas();
+    await guardarFinanzasCache([item, ...previas]);
+
+    await encolarOperacionPendiente(
+      tipoOperacion: 'TRANSACCION_FINANCIERA',
+      endpointDestino: '/api/v1/finanzas',
+      payload: {
+        'tipo_movimiento': item.tipoMovimiento,
+        'categoria': item.categoria,
+        'monto': item.monto,
+        'fecha_transaccion': item.fechaTransaccion,
+        'descripcion': item.descripcion,
+      },
+    );
+
+    if (permitirRed && await api.verificarSaludServidor()) {
+      await sincronizarColaFifo();
+      return (item, true);
+    }
+    return (item, false);
   }
 }

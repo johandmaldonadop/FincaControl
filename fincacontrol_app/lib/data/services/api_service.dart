@@ -451,6 +451,83 @@ class ApiService {
         .toList();
   }
 
+  Future<(ResumenFinancieroKpis, List<TransaccionFinancieraItem>)>
+      obtenerFinanzasResumenYLibro() async {
+    final res = await http
+        .get(
+          Uri.parse('$_baseUrl/api/v1/finanzas'),
+          headers: _headers(),
+        )
+        .timeout(const Duration(seconds: 8));
+    final data = _decodeResponse(res);
+    final kpis = ResumenFinancieroKpis.fromApiJson(
+      (data['kpis'] as Map<String, dynamic>?) ?? {},
+    );
+    final list = (data['transacciones'] as List<dynamic>?) ?? [];
+    final txs = list
+        .map(
+          (e) => TransaccionFinancieraItem.fromJson(e as Map<String, dynamic>),
+        )
+        .toList();
+    return (kpis, txs);
+  }
+
+  Future<void> registrarTransaccionFinanciera({
+    required String tipoMovimiento,
+    required String categoria,
+    required double monto,
+    required String fechaTransaccion,
+    required String descripcion,
+  }) async {
+    final res = await http
+        .post(
+          Uri.parse('$_baseUrl/api/v1/finanzas'),
+          headers: _headers(),
+          body: jsonEncode({
+            'tipo_movimiento': tipoMovimiento,
+            'categoria': categoria,
+            'monto': monto,
+            'fecha_transaccion': fechaTransaccion,
+            'descripcion': descripcion,
+          }),
+        )
+        .timeout(const Duration(seconds: 10));
+    _decodeResponse(res);
+  }
+
+  Future<List<RegistroAuditoriaItem>> consultarHistorialAuditoria({
+    String? rol,
+    String? modulo,
+    String? origen,
+    String? q,
+    int limit = 120,
+  }) async {
+    final queryParams = <String, String>{'limit': '$limit'};
+    if (rol != null && rol.isNotEmpty && rol != 'TODOS') {
+      queryParams['rol'] = rol;
+    }
+    if (modulo != null && modulo.isNotEmpty && modulo != 'TODOS') {
+      queryParams['modulo'] = modulo;
+    }
+    if (origen != null && origen.isNotEmpty && origen != 'TODOS') {
+      queryParams['origen'] = origen;
+    }
+    if (q != null && q.trim().isNotEmpty) {
+      queryParams['q'] = q.trim();
+    }
+
+    final uri = Uri.parse('$_baseUrl/api/v1/admin/historial')
+        .replace(queryParameters: queryParams);
+    final res = await http
+        .get(uri, headers: _headers())
+        .timeout(const Duration(seconds: 8));
+    final data = _decodeResponse(res);
+    final list = (data['historial'] as List<dynamic>?) ?? [];
+    return list
+        .map((e) => RegistroAuditoriaItem.fromJson(e as Map<String, dynamic>))
+        .toList();
+  }
+
   Future<(ConfiguracionFinca, List<RazaBovina>, List<AnimalCache>)>
       descargarPadronCampo() async {
     final res = await http
