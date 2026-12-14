@@ -1338,3 +1338,225 @@ class EventoReproductivoItem {
         'pendiente_sync': pendienteSync,
       };
 }
+
+/// Asiento del Módulo 6: Control Financiero Operativo y Costos Directos (Solo Admin).
+class TransaccionFinancieraItem {
+  static const List<String> categoriasIngreso = [
+    'Venta de Leche',
+    'Venta de Ganado / Canal',
+    'Subproductos',
+    'Otros Ingresos',
+  ];
+
+  static const List<String> categoriasEgreso = [
+    'Alimentación y Suplementos',
+    'Sanidad y Medicamentos',
+    'Mano de Obra Operativa',
+    'Mantenimiento de Finca',
+    'Otros Egresos',
+  ];
+
+  final String idTransaccion;
+  final String tipoMovimiento; // 'Ingreso' | 'Egreso'
+  final String categoria;
+  final double monto;
+  final String fechaTransaccion;
+  final String descripcion;
+  final String? nombreUsuario;
+  final bool pendienteSync;
+
+  const TransaccionFinancieraItem({
+    required this.idTransaccion,
+    required this.tipoMovimiento,
+    required this.categoria,
+    required this.monto,
+    required this.fechaTransaccion,
+    required this.descripcion,
+    this.nombreUsuario,
+    this.pendienteSync = false,
+  });
+
+  bool get esIngreso => tipoMovimiento == 'Ingreso';
+
+  factory TransaccionFinancieraItem.fromJson(Map<String, dynamic> json) {
+    return TransaccionFinancieraItem(
+      idTransaccion: json['id_transaccion']?.toString() ?? '',
+      tipoMovimiento: json['tipo_movimiento']?.toString() ?? 'Egreso',
+      categoria: json['categoria']?.toString() ?? 'Otros Egresos',
+      monto: (json['monto'] as num?)?.toDouble() ?? 0.0,
+      fechaTransaccion: json['fecha_transaccion']?.toString() ?? '',
+      descripcion: json['descripcion']?.toString() ?? '',
+      nombreUsuario: json['nombre_usuario']?.toString(),
+      pendienteSync: json['pendiente_sync'] == true,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id_transaccion': idTransaccion,
+        'tipo_movimiento': tipoMovimiento,
+        'categoria': categoria,
+        'monto': monto,
+        'fecha_transaccion': fechaTransaccion,
+        'descripcion': descripcion,
+        'nombre_usuario': nombreUsuario,
+        'pendiente_sync': pendienteSync,
+      };
+}
+
+/// KPIs de Rentabilidad, Flujo de Caja y Costo Directo por Litro ($/L).
+class ResumenFinancieroKpis {
+  final double totalIngresos;
+  final double totalEgresos;
+  final double utilidadNeta;
+  final double margenOperativoPct;
+  final double totalLitrosProducidos;
+  final double costoDirectoPorLitro;
+
+  const ResumenFinancieroKpis({
+    required this.totalIngresos,
+    required this.totalEgresos,
+    required this.utilidadNeta,
+    required this.margenOperativoPct,
+    required this.totalLitrosProducidos,
+    required this.costoDirectoPorLitro,
+  });
+
+  factory ResumenFinancieroKpis.calcular({
+    required List<TransaccionFinancieraItem> transacciones,
+    required double totalLitrosProducidos,
+  }) {
+    double ing = 0.0;
+    double egr = 0.0;
+    for (final t in transacciones) {
+      if (t.esIngreso) {
+        ing += t.monto;
+      } else {
+        egr += t.monto;
+      }
+    }
+    ing = double.parse(ing.toStringAsFixed(2));
+    egr = double.parse(egr.toStringAsFixed(2));
+    final util = double.parse((ing - egr).toStringAsFixed(2));
+    final margen = ing > 0
+        ? double.parse(((util / ing) * 100.0).toStringAsFixed(1))
+        : 0.0;
+    final litros = double.parse(totalLitrosProducidos.toStringAsFixed(2));
+    final costoLitro = litros > 0
+        ? double.parse((egr / litros).toStringAsFixed(3))
+        : 0.0;
+
+    return ResumenFinancieroKpis(
+      totalIngresos: ing,
+      totalEgresos: egr,
+      utilidadNeta: util,
+      margenOperativoPct: margen,
+      totalLitrosProducidos: litros,
+      costoDirectoPorLitro: costoLitro,
+    );
+  }
+
+  factory ResumenFinancieroKpis.fromApiJson(Map<String, dynamic> json) {
+    final ing = (json['total_ingresos'] as num?)?.toDouble() ?? 0.0;
+    final egr = (json['total_egresos'] as num?)?.toDouble() ?? 0.0;
+    final util = (json['utilidad_neta'] as num?)?.toDouble() ?? (ing - egr);
+    final margen = ing > 0
+        ? double.parse(((util / ing) * 100.0).toStringAsFixed(1))
+        : 0.0;
+    return ResumenFinancieroKpis(
+      totalIngresos: ing,
+      totalEgresos: egr,
+      utilidadNeta: util,
+      margenOperativoPct: margen,
+      totalLitrosProducidos:
+          (json['total_litros_producidos'] as num?)?.toDouble() ?? 0.0,
+      costoDirectoPorLitro:
+          (json['costo_directo_por_litro'] as num?)?.toDouble() ?? 0.0,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'total_ingresos': totalIngresos,
+        'total_egresos': totalEgresos,
+        'utilidad_neta': utilidadNeta,
+        'margen_operativo_pct': margenOperativoPct,
+        'total_litros_producidos': totalLitrosProducidos,
+        'costo_directo_por_litro': costoDirectoPorLitro,
+      };
+}
+
+/// Evento del Módulo 7: Bitácora Inmutable de Auditoría (Solo lectura / Append-Only).
+class RegistroAuditoriaItem {
+  final String idEventoAuditoria;
+  final String nombreUsuario;
+  final String identificadorAcceso;
+  final String rolMomento; // 'ADMINISTRADOR' | 'OPERADOR'
+  final String modulo;
+  final String tipoAccion;
+  final String entidadAfectada;
+  final String origenConectividad; // 'ONLINE_DIRECTO' | 'OFFLINE_SINCRONIZADO' | 'LOCAL_PENDIENTE'
+  final int fechaHoraServidorMs;
+  final String resumenDatos;
+
+  const RegistroAuditoriaItem({
+    required this.idEventoAuditoria,
+    required this.nombreUsuario,
+    required this.identificadorAcceso,
+    required this.rolMomento,
+    required this.modulo,
+    required this.tipoAccion,
+    required this.entidadAfectada,
+    required this.origenConectividad,
+    required this.fechaHoraServidorMs,
+    required this.resumenDatos,
+  });
+
+  String get fechaHoraLegible {
+    final dt = DateTime.fromMillisecondsSinceEpoch(fechaHoraServidorMs);
+    final y = dt.year.toString().padLeft(4, '0');
+    final m = dt.month.toString().padLeft(2, '0');
+    final d = dt.day.toString().padLeft(2, '0');
+    final hh = dt.hour.toString().padLeft(2, '0');
+    final mm = dt.minute.toString().padLeft(2, '0');
+    return '$y-$m-$d $hh:$mm';
+  }
+
+  factory RegistroAuditoriaItem.fromJson(Map<String, dynamic> json) {
+    final datos = json['datos'];
+    String resumen = json['resumen_datos']?.toString() ?? '';
+    if (resumen.isEmpty && datos is Map<String, dynamic> && datos.isNotEmpty) {
+      resumen = datos.entries
+          .where((e) => e.value != null && e.value.toString().isNotEmpty)
+          .take(4)
+          .map((e) => '${e.key}: ${e.value}')
+          .join(' • ');
+    }
+    return RegistroAuditoriaItem(
+      idEventoAuditoria: json['id_evento_auditoria']?.toString() ?? '',
+      nombreUsuario: json['nombre_usuario']?.toString() ?? 'Usuario',
+      identificadorAcceso: json['identificador_acceso']?.toString() ?? '',
+      rolMomento: json['rol_momento']?.toString() ?? 'OPERADOR',
+      modulo: json['modulo']?.toString() ?? 'General',
+      tipoAccion: json['tipo_accion']?.toString() ?? 'Acción',
+      entidadAfectada: json['entidad_afectada']?.toString() ?? '',
+      origenConectividad:
+          json['origen_conectividad']?.toString() ?? 'ONLINE_DIRECTO',
+      fechaHoraServidorMs:
+          (json['fecha_hora_servidor'] as num?)?.toInt() ??
+              DateTime.now().millisecondsSinceEpoch,
+      resumenDatos: resumen,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id_evento_auditoria': idEventoAuditoria,
+        'nombre_usuario': nombreUsuario,
+        'identificador_acceso': identificadorAcceso,
+        'rol_momento': rolMomento,
+        'modulo': modulo,
+        'tipo_accion': tipoAccion,
+        'entidad_afectada': entidadAfectada,
+        'origen_conectividad': origenConectividad,
+        'fecha_hora_servidor': fechaHoraServidorMs,
+        'resumen_datos': resumenDatos,
+      };
+}
