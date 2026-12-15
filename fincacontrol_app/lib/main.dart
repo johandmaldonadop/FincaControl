@@ -19,12 +19,38 @@ void main() {
   runApp(FincaControlApp(vm: viewModel));
 }
 
-class FincaControlApp extends StatelessWidget {
+class FincaControlApp extends StatefulWidget {
   final AppViewModel vm;
   const FincaControlApp({super.key, required this.vm});
 
   @override
+  State<FincaControlApp> createState() => _FincaControlAppState();
+}
+
+class _FincaControlAppState extends State<FincaControlApp>
+    with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      widget.vm.onAppResumed();
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final vm = widget.vm;
     return MaterialApp(
       title: 'FincaControl',
       debugShowCheckedModeBanner: false,

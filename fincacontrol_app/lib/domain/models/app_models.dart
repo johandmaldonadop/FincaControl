@@ -1531,7 +1531,9 @@ class RegistroAuditoriaItem {
           .join(' • ');
     }
     return RegistroAuditoriaItem(
-      idEventoAuditoria: json['id_evento_auditoria']?.toString() ?? '',
+      idEventoAuditoria: json['id_historial']?.toString() ??
+          json['id_evento_auditoria']?.toString() ??
+          '',
       nombreUsuario: json['nombre_usuario']?.toString() ?? 'Usuario',
       identificadorAcceso: json['identificador_acceso']?.toString() ?? '',
       rolMomento: json['rol_momento']?.toString() ?? 'OPERADOR',

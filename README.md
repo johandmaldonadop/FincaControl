@@ -33,20 +33,25 @@ FincaControl-main/
 ## 🚀 Cómo Abrir y Ejecutar Cada Parte
 
 ### 1. Servidor Backend + Base de Datos (`backend/`)
-El backend conecta la app móvil con `fincacontrol.sqlite` en **SQLite Cloud**:
+El backend está desplegado en **Render** conectado 24/7 a `fincacontrol.sqlite` en **SQLite Cloud**:
+* **API Producción (HTTPS):** `https://fincacontrol.onrender.com`
+* **Salud del servicio:** `https://fincacontrol.onrender.com/api/v1/health`
+* **Documentación interactiva (Swagger):** `https://fincacontrol.onrender.com/docs`
+
+Para ejecución o pruebas locales (`pytest` aislado sobre SQLite temporal):
 ```powershell
 cd backend
+.\.venv\Scripts\python.exe -m pytest tests -v
 .\.venv\Scripts\uvicorn.exe app.main:app --host 0.0.0.0 --port 8000
 ```
-* Documentación interactiva (Swagger): `http://127.0.0.1:8000/docs`
 
 ### 2. Aplicación Móvil en Android Studio (`fincacontrol_app/`)
-El complemento oficial de **Flutter** y la configuración de arranque (`main.dart`) ya están configurados para Android Studio:
+El complemento oficial de **Flutter** y la configuración de arranque (`main.dart`) ya están configurados apuntando por defecto a `https://fincacontrol.onrender.com`:
 1. Abre **Android Studio** y haz clic en **Open** (*Abrir*).
 2. **Importante:** Selecciona específicamente la subcarpeta **`fincacontrol_app`** (no la carpeta raíz `FincaControl-main`).
 3. En la barra superior verás preseleccionado **`main.dart`**. En el selector de dispositivos (al lado de `main.dart`), elige el emulador **`Medium Phone`** (o tu teléfono Android conectado por USB con *Depuración por USB* activa) y presiona el botón verde **Ejecutar (`▶`)**.
 
-> **Instalación directa en teléfono físico:** También tienes el instalador compilado listo en [`fincacontrol_app/build/app/outputs/flutter-apk/app-debug.apk`](./fincacontrol_app/build/app/outputs/flutter-apk/app-debug.apk).
+> **Instalación directa en teléfono físico (Producción):** tienes el instalador optimizado listo en [`fincacontrol_app/build/app/outputs/flutter-apk/app-release.apk`](./fincacontrol_app/build/app/outputs/flutter-apk/app-release.apk).
 
 ### 3. Prototipo Interactivo Original (`prototipo/`)
 Abre [`prototipo/index.html`](./prototipo/index.html) en Chrome o Edge para consultar el prototipo funcional completo de referencia.
@@ -64,6 +69,7 @@ En las fincas productoras comúnmente se carece de mecanismos ágiles para lleva
 * 📋 [Historias de Usuario y Criterios BDD (`historias_de_usuario.md`)](./docs/01_planificacion/historias_de_usuario.md)
 * 🗂️ [Planificación de Módulos y Roadmap (`PLANIFICACION_MODULOS.md`)](./docs/01_planificacion/PLANIFICACION_MODULOS.md)
 * 📖 [Especificación Detallada de Módulos (`DOCUMENTACION_MODULOS.md`)](./docs/01_planificacion/DOCUMENTACION_MODULOS.md)
+* 🛠️ [Plan Integral de Mejoras Técnicas y Checklist (`PLAN_DE_MEJORAS_PROYECTO.md`)](./docs/01_planificacion/PLAN_DE_MEJORAS_PROYECTO.md)
 
 ### 02. Arquitectura, Base de Datos y Backend
 * 📑 **[Informe Consolidado de Últimos Avances y Guía de Pruebas (`INFORME_AVANCES_PROYECTO.md`)](./docs/02_arquitectura_y_datos/INFORME_AVANCES_PROYECTO.md)** y **[Versión PDF (Tamaño Carta • Times New Roman)](./docs/02_arquitectura_y_datos/INFORME_AVANCES_PROYECTO.pdf)**

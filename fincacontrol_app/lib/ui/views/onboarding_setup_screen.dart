@@ -3,7 +3,6 @@ import 'package:material_ui/material_ui.dart';
 import '../../domain/models/app_models.dart';
 import '../core/agro_theme.dart';
 import '../view_models/app_view_model.dart';
-import 'server_config_sheet.dart';
 
 class OnboardingSetupScreen extends StatefulWidget {
   final AppViewModel vm;
@@ -14,9 +13,13 @@ class OnboardingSetupScreen extends StatefulWidget {
 }
 
 class _OnboardingSetupScreenState extends State<OnboardingSetupScreen> {
-  int _pasoActual = 0; // 0: Usuario Principal, 1: Datos de Finca, 2: Modo Nube vs Local
+  // Paso 0 siempre pregunta PRIMERO: 'NUBE' vs 'SOLO_LOCAL'
+  // Si 'SOLO_LOCAL': Paso 0 (Modo) -> Paso 1 (Datos de Finca y entrar sin cuenta)
+  // Si 'NUBE':       Paso 0 (Modo) -> Paso 1 (Cuenta verificada) -> Paso 2 (Datos de Finca y guardar en Nube)
+  int _pasoActual = 0;
+  String _modoElegido = 'NUBE'; // 'NUBE' | 'SOLO_LOCAL'
 
-  // Paso 1: Cuenta Principal del Administrador
+  // Cuenta Principal del Administrador (solo cuando _modoElegido == 'NUBE')
   final _nombreUsuarioCtrl = TextEditingController();
   final _cedulaCtrl = TextEditingController();
   final _cargoCtrl = TextEditingController(text: 'Propietario / Administrador');
@@ -25,7 +28,13 @@ class _OnboardingSetupScreenState extends State<OnboardingSetupScreen> {
   final _passConfirmCtrl = TextEditingController();
   bool _ocultarPass = true;
 
-  // Paso 2: Datos Básicos de la Finca
+  // Estado de verificación en vivo del @usuario en la nube
+  bool _verificandoLogin = false;
+  bool? _loginDisponible;
+  String? _mensajeDisponibilidad;
+  String _ultimoLoginVerificado = '';
+
+  // Datos Básicos de la Finca
   final _nombreFincaCtrl = TextEditingController();
   final _hierroCtrl = TextEditingController();
   final _ubicacionCtrl = TextEditingController();
@@ -34,8 +43,6 @@ class _OnboardingSetupScreenState extends State<OnboardingSetupScreen> {
   final _precioCarneCtrl = TextEditingController(text: '1.85');
   String _proposito = 'Doble Propósito';
 
-  // Paso 3: Selección de Modo Inicial ('LOCAL' o 'NUBE')
-  String _modoElegido = 'LOCAL';
   String? _errorLocalPaso;
 
   @override
@@ -55,16 +62,73 @@ class _OnboardingSetupScreenState extends State<OnboardingSetupScreen> {
     super.dispose();
   }
 
-  void _avanzarPaso1() {
+  int get _totalPasos => _modoElegido == 'NUBE' ? 3 : 2;
+
+  String get _tituloPasoActual {
+    if (_pasoActual == 0) {
+      return '1. Elige dónde guardar tus datos';
+    }
+    if (_modoElegido == 'SOLO_LOCAL') {
+      return '2. Datos Básicos de la Finca (Modo Local)';
+    }
+    if (_pasoActual == 1) {
+      return '2. Crea tu Cuenta Única en la Nube';
+    }
+    return '3. Datos Básicos de tu Finca';
+  }
+
+  void _continuarDesdeModo() {
+    widget.vm.limpiarError();
+    setState(() {
+      _errorLocalPaso = null;
+      _pasoActual = 1;
+    });
+  }
+
+  Future<bool> _comprobarDisponibilidadLogin() async {
+    final login = _loginCtrl.text.trim().toLowerCase().replaceAll(' ', '');
+    if (login.length < 3) {
+      setState(() {
+        _loginDisponible = false;
+        _mensajeDisponibilidad =
+            'El usuario debe tener al menos 3 caracteres sin espacios.';
+      });
+      return false;
+    }
+
+    setState(() {
+      _verificandoLogin = true;
+      _errorLocalPaso = null;
+    });
+    final (disp, msg) =
+        await widget.vm.verificarDisponibilidadUsuarioNube(login);
+    if (!mounted) return false;
+    setState(() {
+      _verificandoLogin = false;
+      _loginDisponible = disp;
+      _mensajeDisponibilidad = msg;
+      _ultimoLoginVerificado = disp ? login : '';
+    });
+    return disp;
+  }
+
+  Future<void> _avanzarDesdeCuentaNube() async {
     final nombre = _nombreUsuarioCtrl.text.trim();
-    final login = _loginCtrl.text.trim().replaceAll(' ', '');
+    final login = _loginCtrl.text.trim().toLowerCase().replaceAll(' ', '');
     final pass = _passCtrl.text.trim();
     final confirm = _passConfirmCtrl.text.trim();
 
     if (nombre.isEmpty || login.isEmpty || pass.isEmpty) {
       setState(() {
         _errorLocalPaso =
-            'Completa tu nombre completo, usuario de acceso y contraseña.';
+            'Completa tu nombre completo, usuario único y contraseña.';
+      });
+      return;
+    }
+    if (login.length < 3) {
+      setState(() {
+        _errorLocalPaso =
+            'El nombre de usuario debe tener al menos 3 caracteres.';
       });
       return;
     }
@@ -82,14 +146,26 @@ class _OnboardingSetupScreenState extends State<OnboardingSetupScreen> {
       return;
     }
 
+    // Siempre verificar en línea que nadie más tenga ese @usuario (ni dueños ni trabajadores de ninguna finca)
+    if (_loginDisponible != true || _ultimoLoginVerificado != login) {
+      final ok = await _comprobarDisponibilidadLogin();
+      if (!ok) {
+        setState(() {
+          _errorLocalPaso = _mensajeDisponibilidad ??
+              'Ese nombre de usuario no está disponible.';
+        });
+        return;
+      }
+    }
+
     widget.vm.limpiarError();
     setState(() {
       _errorLocalPaso = null;
-      _pasoActual = 1;
+      _pasoActual = 2;
     });
   }
 
-  void _avanzarPaso2() {
+  bool _validarCamposFinca() {
     final finca = _nombreFincaCtrl.text.trim();
     final hierro = _hierroCtrl.text.trim();
     final tanque = double.tryParse(_tanqueCtrl.text.trim()) ?? 0;
@@ -99,21 +175,16 @@ class _OnboardingSetupScreenState extends State<OnboardingSetupScreen> {
         _errorLocalPaso =
             'Indica el nombre de tu finca y el hierro o marca oficial.';
       });
-      return;
+      return false;
     }
     if (tanque <= 0) {
       setState(() {
         _errorLocalPaso =
             'Ingresa una capacidad válida para el tanque de leche (mayor a 0 L).';
       });
-      return;
+      return false;
     }
-
-    widget.vm.limpiarError();
-    setState(() {
-      _errorLocalPaso = null;
-      _pasoActual = 2;
-    });
+    return true;
   }
 
   ConfiguracionFinca _construirConfiguracion() {
@@ -129,21 +200,15 @@ class _OnboardingSetupScreenState extends State<OnboardingSetupScreen> {
     );
   }
 
-  Future<void> _finalizarConfiguracion() async {
+  Future<void> _finalizarRegistroFinca() async {
+    if (!_validarCamposFinca()) return;
     setState(() => _errorLocalPaso = null);
     final cfg = _construirConfiguracion();
 
-    if (_modoElegido == 'NUBE') {
-      await widget.vm.finalizarOnboardingConectadoNube(
-        nombreCompleto: _nombreUsuarioCtrl.text.trim(),
-        cedulaTelefono: _cedulaCtrl.text.trim(),
-        cargoFinca: _cargoCtrl.text.trim(),
-        identificadorAcceso: _loginCtrl.text.trim(),
-        credencial: _passCtrl.text.trim(),
-        datosFinca: cfg,
-      );
+    if (_modoElegido == 'SOLO_LOCAL') {
+      await widget.vm.finalizarOnboardingSoloLocal(datosFinca: cfg);
     } else {
-      await widget.vm.finalizarOnboardingEnModoLocal(
+      await widget.vm.finalizarOnboardingConectadoNube(
         nombreCompleto: _nombreUsuarioCtrl.text.trim(),
         cedulaTelefono: _cedulaCtrl.text.trim(),
         cargoFinca: _cargoCtrl.text.trim(),
@@ -181,35 +246,44 @@ class _OnboardingSetupScreenState extends State<OnboardingSetupScreen> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      const Expanded(
-                        child: Text(
-                          '🔗 Conectar a Finca ya Registrada',
-                          style: TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.w800,
-                            color: AgroColors.textMain,
-                          ),
-                        ),
-                      ),
-                      IconButton(
-                        tooltip: 'Configurar servidor',
-                        onPressed: () => mostrarHojaConexionServidor(ctx, vm),
-                        icon: const Icon(Icons.settings_outlined),
-                      ),
-                    ],
+                  const Text(
+                    '🔑 Iniciar Sesión en Finca Registrada',
+                    style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w800,
+                      color: AgroColors.textMain,
+                    ),
                   ),
                   const Text(
-                    'Si ya registraste tu finca antes en la nube o eres trabajador con cuenta asignada, inicia sesión para descargar los datos en este teléfono:',
+                    'Si ya creaste tu cuenta en la nube o eres trabajador con usuario asignado, ingresa tus credenciales para descargar tu finca en este teléfono:',
                     style: TextStyle(fontSize: 13.5, color: AgroColors.textMuted),
                   ),
+                  if (vm.mensajeError != null) ...[
+                    const SizedBox(height: 10),
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: AgroColors.dangerBg,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: AgroColors.dangerBorder),
+                      ),
+                      child: Text(
+                        '⚠️ ${vm.mensajeError}',
+                        style: const TextStyle(
+                          color: AgroColors.dangerText,
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 14),
                   TextField(
                     controller: userCtrl,
+                    autocorrect: false,
                     decoration: const InputDecoration(
                       labelText: 'Usuario *',
+                      prefixIcon: Icon(Icons.alternate_email),
                     ),
                   ),
                   const SizedBox(height: 12),
@@ -218,6 +292,7 @@ class _OnboardingSetupScreenState extends State<OnboardingSetupScreen> {
                     obscureText: ocultar,
                     decoration: InputDecoration(
                       labelText: 'Contraseña / PIN *',
+                      prefixIcon: const Icon(Icons.lock_outline),
                       suffixIcon: IconButton(
                         onPressed: () => setModal(() => ocultar = !ocultar),
                         icon: Icon(
@@ -246,7 +321,7 @@ class _OnboardingSetupScreenState extends State<OnboardingSetupScreen> {
                     child: Text(
                       vm.cargando
                           ? 'Conectando...'
-                          : 'Vincular Teléfono e Ingresar',
+                          : 'Iniciar Sesión y Descargar Finca',
                     ),
                   ),
                 ],
@@ -261,13 +336,9 @@ class _OnboardingSetupScreenState extends State<OnboardingSetupScreen> {
   @override
   Widget build(BuildContext context) {
     final vm = widget.vm;
-    final titulosPaso = [
-      '1. Crea tu Cuenta Principal',
-      '2. Datos Básicos de la Finca',
-      '3. Respaldo y Conectividad',
-    ];
-
     final mensajeAlerta = _errorLocalPaso ?? vm.mensajeError;
+    final total = _totalPasos;
+    final pasoMostrado = (_pasoActual + 1).clamp(1, total);
 
     return Scaffold(
       backgroundColor: AgroColors.bgApp,
@@ -295,7 +366,7 @@ class _OnboardingSetupScreenState extends State<OnboardingSetupScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    // Cabecera de Bienvenida con Progreso de 3 Pasos
+                    // Cabecera con Progreso Dinámico (2 pasos en Local, 3 pasos en Nube)
                     Container(
                       padding: const EdgeInsets.fromLTRB(22, 22, 22, 22),
                       decoration: const BoxDecoration(
@@ -311,42 +382,25 @@ class _OnboardingSetupScreenState extends State<OnboardingSetupScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Flexible(
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 10,
-                                    vertical: 5,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: Colors.white.withValues(alpha: 0.18),
-                                    borderRadius: BorderRadius.circular(99),
-                                  ),
-                                  child: Text(
-                                    'CONFIGURACIÓN INICIAL • PASO ${_pasoActual + 1} DE 3',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      color: Colors.white,
-                                      fontSize: 11.5,
-                                      fontWeight: FontWeight.w800,
-                                    ),
-                                  ),
-                                ),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 5,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colors.white.withValues(alpha: 0.18),
+                              borderRadius: BorderRadius.circular(99),
+                            ),
+                            child: Text(
+                              'CONFIGURACIÓN INICIAL • PASO $pasoMostrado DE $total',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w800,
                               ),
-                              IconButton(
-                                tooltip: 'Ajustes de servidor',
-                                onPressed: () =>
-                                    mostrarHojaConexionServidor(context, vm),
-                                icon: const Icon(
-                                  Icons.settings_outlined,
-                                  color: Colors.white,
-                                  size: 20,
-                                ),
-                              ),
-                            ],
+                            ),
                           ),
                           const SizedBox(height: 8),
                           const Text(
@@ -359,7 +413,7 @@ class _OnboardingSetupScreenState extends State<OnboardingSetupScreen> {
                           ),
                           const SizedBox(height: 4),
                           Text(
-                            titulosPaso[_pasoActual],
+                            _tituloPasoActual,
                             style: TextStyle(
                               color: Colors.white.withValues(alpha: 0.92),
                               fontSize: 15,
@@ -367,15 +421,14 @@ class _OnboardingSetupScreenState extends State<OnboardingSetupScreen> {
                             ),
                           ),
                           const SizedBox(height: 14),
-                          // Barra visual de progreso de 3 segmentos
                           Row(
-                            children: List.generate(3, (index) {
+                            children: List.generate(total, (index) {
                               final completado = index <= _pasoActual;
                               return Expanded(
                                 child: Container(
                                   height: 6,
                                   margin: EdgeInsets.only(
-                                    right: index < 2 ? 6 : 0,
+                                    right: index < total - 1 ? 6 : 0,
                                   ),
                                   decoration: BoxDecoration(
                                     color: completado
@@ -419,9 +472,13 @@ class _OnboardingSetupScreenState extends State<OnboardingSetupScreen> {
                             ),
                           ],
 
-                          if (_pasoActual == 0) _construirPasoUsuario(),
-                          if (_pasoActual == 1) _construirPasoFinca(),
-                          if (_pasoActual == 2) _construirPasoConectividad(vm),
+                          if (_pasoActual == 0) _construirPasoSeleccionModo(vm),
+                          if (_pasoActual == 1 && _modoElegido == 'NUBE')
+                            _construirPasoCuentaNube(),
+                          if ((_pasoActual == 1 &&
+                                  _modoElegido == 'SOLO_LOCAL') ||
+                              (_pasoActual == 2 && _modoElegido == 'NUBE'))
+                            _construirPasoFinca(vm),
                         ],
                       ),
                     ),
@@ -435,13 +492,83 @@ class _OnboardingSetupScreenState extends State<OnboardingSetupScreen> {
     );
   }
 
-  Widget _construirPasoUsuario() {
+  Widget _construirPasoSeleccionModo(AppViewModel vm) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const Text(
-          'Configura la cuenta administradora principal de tu finca. Con este usuario y contraseña entrarás a gestionar tu rebaño y tu equipo.',
-          style: TextStyle(fontSize: 14, color: AgroColors.textMuted),
+          '¿Cómo deseas comenzar a usar la aplicación?',
+          style: TextStyle(
+            fontSize: 16.5,
+            fontWeight: FontWeight.w800,
+            color: AgroColors.textMain,
+          ),
+        ),
+        const SizedBox(height: 6),
+        const Text(
+          'Elige si deseas respaldar tu finca en la nube con una cuenta verificada o usarla directamente en este teléfono sin crear cuenta.',
+          style: TextStyle(fontSize: 13.8, color: AgroColors.textMuted),
+        ),
+        const SizedBox(height: 16),
+
+        _TarjetaModoConexion(
+          seleccionada: _modoElegido == 'NUBE',
+          icono: '☁️',
+          titulo: 'Guardar en la Nube (Con Cuenta)',
+          descripcion:
+              'Crea tu usuario único verificado, respalda tu finca en internet y permite conectar teléfonos de trabajadores (con trabajo offline en campo).',
+          etiquetaRecomendada: 'Requiere Internet para verificar usuario',
+          onTap: () => setState(() {
+            _modoElegido = 'NUBE';
+            _errorLocalPaso = null;
+            widget.vm.limpiarError();
+          }),
+        ),
+        const SizedBox(height: 12),
+        _TarjetaModoConexion(
+          seleccionada: _modoElegido == 'SOLO_LOCAL',
+          icono: '📱',
+          titulo: 'Usar en Modo Local (Sin Cuenta)',
+          descripcion:
+              'No necesitas usuario ni contraseña. Ingresa solo los datos de tu finca y úsala 100% en este teléfono. Si luego deseas usar la nube, podrás crear tu cuenta cuando tengas internet.',
+          etiquetaRecomendada: 'Sin cuenta • Sin Internet',
+          onTap: () => setState(() {
+            _modoElegido = 'SOLO_LOCAL';
+            _errorLocalPaso = null;
+            widget.vm.limpiarError();
+          }),
+        ),
+
+        const SizedBox(height: 18),
+        ElevatedButton(
+          onPressed: _continuarDesdeModo,
+          child: Text(
+            _modoElegido == 'NUBE'
+                ? 'Continuar: Crear Cuenta en la Nube ➔'
+                : 'Continuar: Configurar Finca en Local ➔',
+          ),
+        ),
+        const SizedBox(height: 12),
+        TextButton.icon(
+          onPressed: _abrirDialogoVincularFincaExistente,
+          icon: const Icon(Icons.vpn_key_outlined, size: 18),
+          label: const Text(
+            '¿Ya tienes una cuenta en la nube? Iniciar Sesión aquí',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _construirPasoCuentaNube() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Text(
+          'Crea la cuenta administradora de esta finca. Los nombres de usuario son únicos en todo FincaControl y nunca sobrescriben cuentas existentes.',
+          style: TextStyle(fontSize: 13.8, color: AgroColors.textMuted),
         ),
         const SizedBox(height: 16),
         TextField(
@@ -476,12 +603,70 @@ class _OnboardingSetupScreenState extends State<OnboardingSetupScreen> {
           controller: _loginCtrl,
           autocorrect: false,
           textInputAction: TextInputAction.next,
-          decoration: const InputDecoration(
-            labelText: 'Crea tu Usuario de Acceso *',
-            helperText: 'Sin espacios (lo usarás para iniciar sesión)',
-            prefixIcon: Icon(Icons.person_outline),
+          onChanged: (_) {
+            if (_loginDisponible != null || _mensajeDisponibilidad != null) {
+              setState(() {
+                _loginDisponible = null;
+                _mensajeDisponibilidad = null;
+              });
+            }
+          },
+          decoration: InputDecoration(
+            labelText: 'Usuario Único de Acceso *',
+            helperText: 'Sin espacios (ej. jose_hato1)',
+            prefixIcon: const Icon(Icons.alternate_email),
+            suffixIcon: Padding(
+              padding: const EdgeInsets.only(right: 6),
+              child: TextButton(
+                style: TextButton.styleFrom(
+                  minimumSize: const Size(0, 40),
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                ),
+                onPressed:
+                    _verificandoLogin ? null : _comprobarDisponibilidadLogin,
+                child: _verificandoLogin
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Text(
+                        'Verificar',
+                        style: TextStyle(fontWeight: FontWeight.w800),
+                      ),
+              ),
+            ),
           ),
         ),
+        if (_mensajeDisponibilidad != null) ...[
+          const SizedBox(height: 8),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+            decoration: BoxDecoration(
+              color: _loginDisponible == true
+                  ? AgroColors.successBg
+                  : AgroColors.dangerBg,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(
+                color: _loginDisponible == true
+                    ? AgroColors.primaryBorder
+                    : AgroColors.dangerBorder,
+              ),
+            ),
+            child: Text(
+              _loginDisponible == true
+                  ? '✅ $_mensajeDisponibilidad'
+                  : '🚫 $_mensajeDisponibilidad',
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w700,
+                color: _loginDisponible == true
+                    ? AgroColors.successText
+                    : AgroColors.dangerText,
+              ),
+            ),
+          ),
+        ],
         const SizedBox(height: 12),
         TextField(
           controller: _passCtrl,
@@ -504,38 +689,55 @@ class _OnboardingSetupScreenState extends State<OnboardingSetupScreen> {
         TextField(
           controller: _passConfirmCtrl,
           obscureText: _ocultarPass,
-          onSubmitted: (_) => _avanzarPaso1(),
+          onSubmitted: (_) => _avanzarDesdeCuentaNube(),
           decoration: const InputDecoration(
             labelText: 'Confirmar Contraseña o PIN *',
             prefixIcon: Icon(Icons.verified_user_outlined),
           ),
         ),
         const SizedBox(height: 20),
-        ElevatedButton(
-          onPressed: _avanzarPaso1,
-          child: const Text('Siguiente: Datos de la Finca ➔'),
-        ),
-        const SizedBox(height: 12),
-        TextButton.icon(
-          onPressed: _abrirDialogoVincularFincaExistente,
-          icon: const Icon(Icons.cloud_download_outlined, size: 18),
-          label: const Text(
-            '¿Tu finca ya está registrada en la nube? Vincular aquí',
-            textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
-          ),
+        Row(
+          children: [
+            Expanded(
+              child: OutlinedButton(
+                onPressed: _verificandoLogin
+                    ? null
+                    : () => setState(() {
+                          _errorLocalPaso = null;
+                          _pasoActual = 0;
+                        }),
+                child: const Text('← Atrás'),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              flex: 2,
+              child: ElevatedButton(
+                onPressed:
+                    _verificandoLogin ? null : _avanzarDesdeCuentaNube,
+                child: Text(
+                  _verificandoLogin
+                      ? 'Verificando usuario...'
+                      : 'Siguiente: Datos de Finca ➔',
+                ),
+              ),
+            ),
+          ],
         ),
       ],
     );
   }
 
-  Widget _construirPasoFinca() {
+  Widget _construirPasoFinca(AppViewModel vm) {
+    final esLocal = _modoElegido == 'SOLO_LOCAL';
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const Text(
-          'Registra la información base de tu unidad de producción. Podrás modificarla más adelante en Configuración.',
-          style: TextStyle(fontSize: 14, color: AgroColors.textMuted),
+        Text(
+          esLocal
+              ? 'Ingresa los datos de tu finca para comenzar de inmediato sin cuenta. Si más adelante decides respaldar en la nube, podrás crear una cuenta desde la app.'
+              : 'Registra los datos de tu nueva unidad de producción. Se creará como una finca independiente asociada a @${_loginCtrl.text.trim().toLowerCase()}.',
+          style: const TextStyle(fontSize: 13.8, color: AgroColors.textMuted),
         ),
         const SizedBox(height: 16),
         TextField(
@@ -561,6 +763,7 @@ class _OnboardingSetupScreenState extends State<OnboardingSetupScreen> {
         const SizedBox(height: 12),
         DropdownButtonFormField<String>(
           initialValue: _proposito,
+          isExpanded: true,
           decoration: const InputDecoration(
             labelText: 'Propósito Productivo Principal *',
           ),
@@ -628,94 +831,8 @@ class _OnboardingSetupScreenState extends State<OnboardingSetupScreen> {
           ],
         ),
         const SizedBox(height: 20),
-        Row(
-          children: [
-            Expanded(
-              child: OutlinedButton(
-                onPressed: () => setState(() {
-                  _errorLocalPaso = null;
-                  _pasoActual = 0;
-                }),
-                child: const Text('← Atrás'),
-              ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              flex: 2,
-              child: ElevatedButton(
-                onPressed: _avanzarPaso2,
-                child: const Text('Siguiente ➔'),
-              ),
-            ),
-          ],
-        ),
-      ],
-    );
-  }
-
-  Widget _construirPasoConectividad(AppViewModel vm) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        const Text(
-          '¿Cómo deseas iniciar el almacenamiento de tus datos?',
-          style: TextStyle(
-            fontSize: 16.5,
-            fontWeight: FontWeight.w800,
-            color: AgroColors.textMain,
-          ),
-        ),
-        const SizedBox(height: 6),
-        const Text(
-          'Sabemos que en la finca no siempre hay cobertura. Elige cómo empezar ahora; aunque trabajes en local, cuando tu teléfono tenga conexión enviará todo automáticamente a la base de datos.',
-          style: TextStyle(fontSize: 13.8, color: AgroColors.textMuted),
-        ),
-        const SizedBox(height: 16),
-
-        _TarjetaModoConexion(
-          seleccionada: _modoElegido == 'LOCAL',
-          icono: '📱',
-          titulo: 'Guardar en Local (Sin depender de Internet)',
-          descripcion:
-              'Guarda todo directamente en el teléfono para empezar a usar la app de inmediato en el campo. Cuando haya señal de internet, sincronizará automáticamente con la base de datos.',
-          etiquetaRecomendada: 'Ideal en Finca / Sin Señal',
-          onTap: () => setState(() {
-            _modoElegido = 'LOCAL';
-            widget.vm.limpiarError();
-          }),
-        ),
-        const SizedBox(height: 12),
-        _TarjetaModoConexion(
-          seleccionada: _modoElegido == 'NUBE',
-          icono: '☁️',
-          titulo: 'Conectarse a Internet ahora (Base de Datos)',
-          descripcion:
-              'Registra tu finca y tu usuario de inmediato en la base de datos central en línea para tener respaldo inmediato en la nube.',
-          etiquetaRecomendada: 'Requiere Internet activo',
-          onTap: () => setState(() {
-            _modoElegido = 'NUBE';
-            widget.vm.limpiarError();
-          }),
-        ),
-
-        if (_modoElegido == 'NUBE') ...[
-          const SizedBox(height: 10),
-          Align(
-            alignment: Alignment.centerRight,
-            child: TextButton.icon(
-              onPressed: () => mostrarHojaConexionServidor(context, vm),
-              icon: const Icon(Icons.settings_ethernet, size: 16),
-              label: Text(
-                'Servidor: ${vm.urlServidor}',
-                style: const TextStyle(fontSize: 12.5),
-              ),
-            ),
-          ),
-        ],
-
-        const SizedBox(height: 18),
         ElevatedButton(
-          onPressed: vm.cargando ? null : _finalizarConfiguracion,
+          onPressed: vm.cargando ? null : _finalizarRegistroFinca,
           child: vm.cargando
               ? const SizedBox(
                   width: 22,
@@ -726,9 +843,9 @@ class _OnboardingSetupScreenState extends State<OnboardingSetupScreen> {
                   ),
                 )
               : Text(
-                  _modoElegido == 'LOCAL'
-                      ? '📱 Guardar en Local y Empezar'
-                      : '☁️ Conectar y Guardar en Base de Datos',
+                  esLocal
+                      ? '📱 Guardar Finca en Local y Empezar'
+                      : '☁️ Crear Cuenta y Guardar Finca en la Nube',
                 ),
         ),
         const SizedBox(height: 10),
@@ -737,9 +854,9 @@ class _OnboardingSetupScreenState extends State<OnboardingSetupScreen> {
               ? null
               : () => setState(() {
                     _errorLocalPaso = null;
-                    _pasoActual = 1;
+                    _pasoActual = esLocal ? 0 : 1;
                   }),
-          child: const Text('← Revisar Datos de la Finca'),
+          child: const Text('← Atrás'),
         ),
       ],
     );
@@ -793,25 +910,29 @@ class _TarjetaModoConexion extends StatelessWidget {
                   children: [
                     Row(
                       children: [
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 2,
-                          ),
-                          decoration: BoxDecoration(
-                            color: seleccionada
-                                ? AgroColors.primary
-                                : Colors.white,
-                            borderRadius: BorderRadius.circular(99),
-                          ),
-                          child: Text(
-                            etiquetaRecomendada,
-                            style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w800,
+                        Flexible(
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
                               color: seleccionada
-                                  ? Colors.white
-                                  : AgroColors.textMuted,
+                                  ? AgroColors.primary
+                                  : Colors.white,
+                              borderRadius: BorderRadius.circular(99),
+                            ),
+                            child: Text(
+                              etiquetaRecomendada,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w800,
+                                color: seleccionada
+                                    ? Colors.white
+                                    : AgroColors.textMuted,
+                              ),
                             ),
                           ),
                         ),

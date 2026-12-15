@@ -29,6 +29,12 @@ class LocalSqliteService {
     _db = await openDatabase(
       fullPath,
       version: 2,
+      onOpen: (db) async {
+        // MEJ-14: Habilitar modo WAL para lecturas concurrentes rápidas y menor latencia de disco
+        try {
+          await db.rawQuery('PRAGMA journal_mode = WAL;');
+        } catch (_) {}
+      },
       onCreate: (db, version) async {
         await db.execute('''
           CREATE TABLE cache_padron_activo (
@@ -106,15 +112,18 @@ class LocalSqliteService {
       return;
     }
 
+    // MEJ-14: Usar batch dentro de la transacción para minimizar llamadas al Platform Channel
     await _db!.transaction((txn) async {
-      await txn.delete('cache_padron_activo');
+      final batch = txn.batch();
+      batch.delete('cache_padron_activo');
       for (final a in animales) {
-        await txn.insert(
+        batch.insert(
           'cache_padron_activo',
           a.toSqlMap(nowIso),
           conflictAlgorithm: ConflictAlgorithm.replace,
         );
       }
+      await batch.commit(noResult: true);
     });
   }
 

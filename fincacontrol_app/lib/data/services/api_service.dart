@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
 import '../../domain/models/app_models.dart';
@@ -14,22 +13,22 @@ class ApiException implements Exception {
 }
 
 class ApiService {
+  static const String productionServerUrl = 'https://fincacontrol.onrender.com';
+
   String _baseUrl;
   String? _jwtToken;
+  String? _refreshToken;
+  final http.Client _client;
 
-  ApiService({String? initialBaseUrl})
-      : _baseUrl = initialBaseUrl ?? defaultServerUrl();
+  ApiService({String? initialBaseUrl, http.Client? client})
+      : _baseUrl = initialBaseUrl ?? defaultServerUrl(),
+        _client = client ?? http.Client();
 
-  static String defaultServerUrl() {
-    if (kIsWeb) return 'http://127.0.0.1:8000';
-    if (defaultTargetPlatform == TargetPlatform.android) {
-      return 'http://10.0.2.2:8000';
-    }
-    return 'http://127.0.0.1:8000';
-  }
+  static String defaultServerUrl() => productionServerUrl;
 
   String get baseUrl => _baseUrl;
   String? get jwtToken => _jwtToken;
+  String? get refreshToken => _refreshToken;
 
   void setBaseUrl(String url) {
     var clean = url.trim();
@@ -41,8 +40,16 @@ class ApiService {
     }
   }
 
-  void setToken(String? token) {
+  void setToken(String? token, {String? refreshToken}) {
     _jwtToken = token;
+    if (refreshToken != null) {
+      _refreshToken = refreshToken;
+    }
+  }
+
+  void clearTokens() {
+    _jwtToken = null;
+    _refreshToken = null;
   }
 
   Map<String, String> _headers({bool auth = true}) {
@@ -73,10 +80,10 @@ class ApiService {
   }
 
   Future<bool> verificarSaludServidor({
-    Duration timeout = const Duration(milliseconds: 2500),
+    Duration timeout = const Duration(seconds: 6),
   }) async {
     try {
-      final res = await http
+      final res = await _client
           .get(
             Uri.parse('$_baseUrl/api/v1/health'),
             headers: _headers(auth: false),
@@ -88,7 +95,33 @@ class ApiService {
     }
   }
 
-  Future<(String, UsuarioSistema, ConfiguracionFinca)> bootstrapInicial({
+  Future<(bool, String)> verificarDisponibilidadUsuario(String login) async {
+    final clean = login.trim().toLowerCase().replaceAll(' ', '');
+    if (clean.length < 3) {
+      return (false, 'El nombre de usuario debe tener al menos 3 caracteres.');
+    }
+    final uri = Uri.parse('$_baseUrl/api/v1/auth/disponible')
+        .replace(queryParameters: {'login': clean});
+    final res = await _client
+        .get(uri, headers: _headers(auth: false))
+        .timeout(const Duration(seconds: 10));
+    if (res.statusCode == 404) {
+      return (
+        false,
+        'El servidor en la nube aún no tiene activa la verificación de usuarios. Sube los cambios del backend a GitHub/Render y reintenta.',
+      );
+    }
+    final data = _decodeResponse(res);
+    final disp = data['disponible'] == true;
+    final msg = data['mensaje']?.toString() ??
+        (disp
+            ? 'Usuario disponible.'
+            : 'Ese nombre de usuario ya está en uso.');
+    return (disp, msg);
+  }
+
+  Future<(String, String?, UsuarioSistema, ConfiguracionFinca)>
+      bootstrapInicial({
     String? idUsuario,
     required String nombreCompleto,
     String? cedulaTelefono,
@@ -99,7 +132,7 @@ class ApiService {
     String origenConectividad = 'ONLINE_DIRECTO',
     int? fechaHoraCampo,
   }) async {
-    final res = await http
+    final res = await _client
         .post(
           Uri.parse('$_baseUrl/api/v1/auth/bootstrap-inicial'),
           headers: _headers(auth: false),
@@ -115,24 +148,26 @@ class ApiService {
             'fecha_hora_campo': fechaHoraCampo,
           }),
         )
-        .timeout(const Duration(seconds: 10));
+        .timeout(const Duration(seconds: 15));
 
     final data = _decodeResponse(res);
     final token = data['token']?.toString() ?? '';
+    final refresh = data['refresh_token']?.toString();
     final user =
         UsuarioSistema.fromJson(data['usuario'] as Map<String, dynamic>);
     final cfg = ConfiguracionFinca.fromJson(
       (data['configuracion'] as Map<String, dynamic>?) ?? configuracion.toJson(),
     );
     _jwtToken = token;
-    return (token, user, cfg);
+    _refreshToken = refresh;
+    return (token, refresh, user, cfg);
   }
 
-  Future<(String, UsuarioSistema)> login({
+  Future<(String, String?, UsuarioSistema)> login({
     required String identificadorAcceso,
     required String credencial,
   }) async {
-    final res = await http
+    final res = await _client
         .post(
           Uri.parse('$_baseUrl/api/v1/auth/login'),
           headers: _headers(auth: false),
@@ -141,18 +176,41 @@ class ApiService {
             'credencial': credencial.trim(),
           }),
         )
-        .timeout(const Duration(seconds: 8));
+        .timeout(const Duration(seconds: 15));
 
     final data = _decodeResponse(res);
     final token = data['token']?.toString() ?? '';
+    final refresh = data['refresh_token']?.toString();
     final user =
         UsuarioSistema.fromJson(data['usuario'] as Map<String, dynamic>);
     _jwtToken = token;
-    return (token, user);
+    _refreshToken = refresh;
+    return (token, refresh, user);
+  }
+
+  Future<(String, String?, UsuarioSistema)> renovarSesionConRefreshToken(
+    String refreshToken,
+  ) async {
+    final res = await _client
+        .post(
+          Uri.parse('$_baseUrl/api/v1/auth/refresh'),
+          headers: _headers(auth: false),
+          body: jsonEncode({'refresh_token': refreshToken.trim()}),
+        )
+        .timeout(const Duration(seconds: 12));
+
+    final data = _decodeResponse(res);
+    final token = data['token']?.toString() ?? '';
+    final newRefresh = data['refresh_token']?.toString() ?? refreshToken;
+    final user =
+        UsuarioSistema.fromJson(data['usuario'] as Map<String, dynamic>);
+    _jwtToken = token;
+    _refreshToken = newRefresh;
+    return (token, newRefresh, user);
   }
 
   Future<ResumenEjecutivoAdmin> obtenerResumenRapidoAdmin() async {
-    final res = await http
+    final res = await _client
         .get(
           Uri.parse('$_baseUrl/api/v1/admin/resumen-rapido'),
           headers: _headers(),
@@ -162,7 +220,7 @@ class ApiService {
   }
 
   Future<List<UsuarioSistema>> listarUsuarios() async {
-    final res = await http
+    final res = await _client
         .get(Uri.parse('$_baseUrl/api/v1/usuarios'), headers: _headers())
         .timeout(const Duration(seconds: 8));
     final data = _decodeResponse(res);
@@ -181,7 +239,7 @@ class ApiService {
     required String credencial,
     required RolUsuario rol,
   }) async {
-    final res = await http
+    final res = await _client
         .post(
           Uri.parse('$_baseUrl/api/v1/usuarios'),
           headers: _headers(),
@@ -203,7 +261,7 @@ class ApiService {
     required String idUsuario,
     required String nuevoPin,
   }) async {
-    final res = await http
+    final res = await _client
         .put(
           Uri.parse('$_baseUrl/api/v1/usuarios/$idUsuario'),
           headers: _headers(),
@@ -217,7 +275,7 @@ class ApiService {
     required String idUsuario,
     required bool activo,
   }) async {
-    final res = await http
+    final res = await _client
         .patch(
           Uri.parse('$_baseUrl/api/v1/usuarios/$idUsuario/estado'),
           headers: _headers(),
@@ -228,7 +286,7 @@ class ApiService {
   }
 
   Future<(ConfiguracionFinca, double)> obtenerConfiguracion() async {
-    final res = await http
+    final res = await _client
         .get(Uri.parse('$_baseUrl/api/v1/configuracion'), headers: _headers())
         .timeout(const Duration(seconds: 8));
     final data = _decodeResponse(res);
@@ -241,7 +299,7 @@ class ApiService {
   }
 
   Future<void> guardarConfiguracion(ConfiguracionFinca cfg) async {
-    final res = await http
+    final res = await _client
         .put(
           Uri.parse('$_baseUrl/api/v1/configuracion'),
           headers: _headers(),
@@ -252,7 +310,7 @@ class ApiService {
   }
 
   Future<List<RazaBovina>> listarRazas() async {
-    final res = await http
+    final res = await _client
         .get(Uri.parse('$_baseUrl/api/v1/razas'), headers: _headers())
         .timeout(const Duration(seconds: 8));
     final data = _decodeResponse(res);
@@ -263,7 +321,7 @@ class ApiService {
   }
 
   Future<RazaBovina> crearRaza(String nombreRaza) async {
-    final res = await http
+    final res = await _client
         .post(
           Uri.parse('$_baseUrl/api/v1/razas'),
           headers: _headers(),
@@ -288,7 +346,7 @@ class ApiService {
     String? numeroPadre,
     required double pesoActualKg,
   }) async {
-    final res = await http
+    final res = await _client
         .post(
           Uri.parse('$_baseUrl/api/v1/animales'),
           headers: _headers(),
@@ -316,7 +374,7 @@ class ApiService {
   }
 
   Future<HojaVidaAnimal> obtenerHojaVidaAnimal(String idONumero) async {
-    final res = await http
+    final res = await _client
         .get(
           Uri.parse('$_baseUrl/api/v1/animales/${Uri.encodeComponent(idONumero)}'),
           headers: _headers(),
@@ -326,7 +384,7 @@ class ApiService {
   }
 
   Future<List<VentaCanalRegistro>> listarVentasCanal() async {
-    final res = await http
+    final res = await _client
         .get(Uri.parse('$_baseUrl/api/v1/ventas/canal'), headers: _headers())
         .timeout(const Duration(seconds: 8));
     final data = _decodeResponse(res);
@@ -345,7 +403,7 @@ class ApiService {
     required double precioKg,
     required String compradorMatadero,
   }) async {
-    final res = await http
+    final res = await _client
         .post(
           Uri.parse('$_baseUrl/api/v1/ventas/canal'),
           headers: _headers(),
@@ -364,7 +422,7 @@ class ApiService {
   }
 
   Future<List<EventoSanitarioItem>> listarEventosSanitarios() async {
-    final res = await http
+    final res = await _client
         .get(
           Uri.parse('$_baseUrl/api/v1/campo/sanidad?limit=60'),
           headers: _headers(),
@@ -378,7 +436,7 @@ class ApiService {
   }
 
   Future<List<RegistroOrdenoItem>> listarOrdenos() async {
-    final res = await http
+    final res = await _client
         .get(
           Uri.parse('$_baseUrl/api/v1/campo/ordenos?limit=80'),
           headers: _headers(),
@@ -392,7 +450,7 @@ class ApiService {
   }
 
   Future<List<RegistroPesajeItem>> listarPesajes() async {
-    final res = await http
+    final res = await _client
         .get(
           Uri.parse('$_baseUrl/api/v1/campo/pesajes?limit=80'),
           headers: _headers(),
@@ -406,7 +464,7 @@ class ApiService {
   }
 
   Future<List<VentaLecheRegistro>> listarVentasLeche() async {
-    final res = await http
+    final res = await _client
         .get(Uri.parse('$_baseUrl/api/v1/ventas/leche'), headers: _headers())
         .timeout(const Duration(seconds: 8));
     final data = _decodeResponse(res);
@@ -422,7 +480,7 @@ class ApiService {
     required double precioUnitarioLitro,
     required String compradorDestino,
   }) async {
-    final res = await http
+    final res = await _client
         .post(
           Uri.parse('$_baseUrl/api/v1/ventas/leche'),
           headers: _headers(),
@@ -438,7 +496,7 @@ class ApiService {
   }
 
   Future<List<EventoReproductivoItem>> listarEventosReproductivos() async {
-    final res = await http
+    final res = await _client
         .get(
           Uri.parse('$_baseUrl/api/v1/campo/reproduccion?limit=80'),
           headers: _headers(),
@@ -453,7 +511,7 @@ class ApiService {
 
   Future<(ResumenFinancieroKpis, List<TransaccionFinancieraItem>)>
       obtenerFinanzasResumenYLibro() async {
-    final res = await http
+    final res = await _client
         .get(
           Uri.parse('$_baseUrl/api/v1/finanzas'),
           headers: _headers(),
@@ -479,7 +537,7 @@ class ApiService {
     required String fechaTransaccion,
     required String descripcion,
   }) async {
-    final res = await http
+    final res = await _client
         .post(
           Uri.parse('$_baseUrl/api/v1/finanzas'),
           headers: _headers(),
@@ -518,7 +576,7 @@ class ApiService {
 
     final uri = Uri.parse('$_baseUrl/api/v1/admin/historial')
         .replace(queryParameters: queryParams);
-    final res = await http
+    final res = await _client
         .get(uri, headers: _headers())
         .timeout(const Duration(seconds: 8));
     final data = _decodeResponse(res);
@@ -530,7 +588,7 @@ class ApiService {
 
   Future<(ConfiguracionFinca, List<RazaBovina>, List<AnimalCache>)>
       descargarPadronCampo() async {
-    final res = await http
+    final res = await _client
         .get(
           Uri.parse('$_baseUrl/api/v1/campo/padron-activo'),
           headers: _headers(),
@@ -569,7 +627,7 @@ class ApiService {
       };
     }).toList();
 
-    final res = await http
+    final res = await _client
         .post(
           Uri.parse('$_baseUrl/api/v1/campo/sincronizar-lote'),
           headers: _headers(),

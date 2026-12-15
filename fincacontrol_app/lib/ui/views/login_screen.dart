@@ -2,7 +2,6 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/agro_theme.dart';
 import '../view_models/app_view_model.dart';
-import 'server_config_sheet.dart';
 
 class LoginScreen extends StatefulWidget {
   final AppViewModel vm;
@@ -72,19 +71,7 @@ class _LoginScreenState extends State<LoginScreen> {
                       ),
                       child: Column(
                         children: [
-                          Align(
-                            alignment: Alignment.topRight,
-                            child: IconButton(
-                              tooltip: 'Configuración de sincronización',
-                              onPressed: () =>
-                                  mostrarHojaConexionServidor(context, vm),
-                              icon: const Icon(
-                                Icons.settings_outlined,
-                                color: Colors.white70,
-                                size: 20,
-                              ),
-                            ),
-                          ),
+                          const SizedBox(height: 10),
                           Container(
                             width: 64,
                             height: 64,

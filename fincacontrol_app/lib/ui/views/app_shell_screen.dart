@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/agro_theme.dart';
 import '../view_models/app_view_model.dart';
+import 'activar_nube_sheet.dart';
 import 'admin_home_screen.dart';
 import 'auditoria_screen.dart';
 import 'configuracion_screen.dart';
@@ -181,9 +182,13 @@ class _AppShellScreenState extends State<AppShellScreen> {
                         ],
                       ),
                     ),
-                    // Píldora interactiva En Línea / Sin Señal
+                    // Píldora interactiva En Línea / Sin Señal / Solo Local
                     InkWell(
                       onTap: () async {
+                        if (vm.esModoSoloLocal) {
+                          await mostrarHojaActivarNube(context, vm);
+                          return;
+                        }
                         final msg = await vm.alternarConectividad();
                         if (context.mounted) {
                           ScaffoldMessenger.of(context)
@@ -222,11 +227,13 @@ class _AppShellScreenState extends State<AppShellScreen> {
                             ),
                             const SizedBox(width: 5),
                             Text(
-                              vm.enLinea
-                                  ? 'En Línea'
-                                  : (vm.colaPendienteCount > 0
-                                      ? 'Local (${vm.colaPendienteCount})'
-                                      : 'Modo Local'),
+                              vm.esModoSoloLocal
+                                  ? 'Solo Local'
+                                  : (vm.enLinea
+                                      ? 'En Línea'
+                                      : (vm.colaPendienteCount > 0
+                                          ? 'Local (${vm.colaPendienteCount})'
+                                          : 'Modo Local')),
                               style: TextStyle(
                                 color: vm.enLinea
                                     ? Colors.white
@@ -267,8 +274,9 @@ class _AppShellScreenState extends State<AppShellScreen> {
             ),
           ),
 
-          // Aviso contextual cuando opera en Modo Local / Sin Señal
-          if (!vm.enLinea)
+          // Aviso contextual únicamente cuando una cuenta en la Nube pierde señal temporalmente
+          // En Modo Solo Local NO se muestra ningún banner molesto; el usuario toca "Solo Local" arriba cuando quiera crear cuenta.
+          if (!vm.enLinea && !vm.esModoSoloLocal)
             Container(
               width: double.infinity,
               margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
@@ -283,8 +291,8 @@ class _AppShellScreenState extends State<AppShellScreen> {
                   Expanded(
                     child: Text(
                       vm.colaPendienteCount > 0
-                          ? '📱 Modo Local activo: ${vm.colaPendienteCount} cambio(s) guardados en el teléfono listos para sincronizar.'
-                          : '📱 Modo Local activo: trabajando sin internet; todo se sincronizará al detectar red.',
+                          ? '📱 Sin señal: ${vm.colaPendienteCount} cambio(s) guardados en el teléfono listos para sincronizar.'
+                          : '📱 Sin señal: trabajando offline; todo se sincronizará al detectar internet.',
                       style: const TextStyle(
                         fontSize: 13,
                         fontWeight: FontWeight.w700,
@@ -433,7 +441,9 @@ class _SideNavDrawer extends StatelessWidget {
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  '${u.cargoFinca} • @${u.identificadorAcceso}',
+                  vm.esModoSoloLocal
+                      ? '${u.cargoFinca} • Sin cuenta en la nube'
+                      : '${u.cargoFinca} • @${u.identificadorAcceso}',
                   style: const TextStyle(
                     color: AgroColors.primaryLight,
                     fontSize: 13,
@@ -602,18 +612,30 @@ class _SideNavDrawer extends StatelessWidget {
           ),
           Padding(
             padding: const EdgeInsets.all(14),
-            child: OutlinedButton.icon(
-              style: OutlinedButton.styleFrom(
-                foregroundColor: AgroColors.dangerText,
-                side: const BorderSide(color: Color(0xFFF87171), width: 1.5),
-              ),
-              onPressed: () {
-                Navigator.pop(context);
-                onLogout();
-              },
-              icon: const Icon(Icons.logout_rounded),
-              label: const Text('Cerrar Sesión / Cambiar Usuario'),
-            ),
+            child: vm.esModoSoloLocal
+                ? ElevatedButton.icon(
+                    onPressed: () {
+                      Navigator.pop(context);
+                      mostrarHojaActivarNube(context, vm);
+                    },
+                    icon: const Icon(Icons.cloud_upload_outlined),
+                    label: const Text('Crear Cuenta / Pasar a la Nube'),
+                  )
+                : OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: AgroColors.dangerText,
+                      side: const BorderSide(
+                        color: Color(0xFFF87171),
+                        width: 1.5,
+                      ),
+                    ),
+                    onPressed: () {
+                      Navigator.pop(context);
+                      onLogout();
+                    },
+                    icon: const Icon(Icons.logout_rounded),
+                    label: const Text('Cerrar Sesión / Cambiar Usuario'),
+                  ),
           ),
         ],
       ),

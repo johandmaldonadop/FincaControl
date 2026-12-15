@@ -3,9 +3,15 @@ import uuid
 from datetime import date
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 
-from ..database import fetch_all, fetch_one, get_connection, now_ms, registrar_auditoria
+from ..database import (
+    fetch_all,
+    fetch_one,
+    now_ms,
+    registrar_auditoria,
+    transaction,
+)
 from ..schemas import (
     TransaccionFinancieraRequest,
     VentaCanalRequest,
@@ -13,48 +19,57 @@ from ..schemas import (
 )
 from ..security import require_admin
 
-router = APIRouter(prefix="/api/v1", tags=["Ventas, Finanzas, Resumen Admin y Auditoría"])
+router = APIRouter(prefix="/api/v1", tags=["Ventas, Finanzas, Resumen Admin y Auditoría (Multi-Finca)"])
+
+
+def _tanque_id_for_finca(id_finca: str) -> str:
+    return "tanque-01" if id_finca == "finca-01" else f"tanque-{id_finca}"
 
 
 @router.get("/ventas/leche")
 def listar_ventas_leche(admin=Depends(require_admin)):
+    id_finca = admin.get("id_finca") or "finca-01"
     rows = fetch_all(
         """
         SELECT vl.*, u.nombre_completo AS nombre_usuario
         FROM VENTAS_LECHE vl
         JOIN USUARIOS u ON u.id_usuario = vl.id_usuario
+        WHERE vl.id_finca = ?
         ORDER BY vl.creado_en DESC
-        """
+        """,
+        (id_finca,),
     )
     return {"total": len(rows), "ventas_leche": rows}
 
 
 @router.post("/ventas/leche", status_code=status.HTTP_201_CREATED)
 def registrar_venta_leche(body: VentaLecheRequest, admin=Depends(require_admin)):
-    tanque = fetch_one("SELECT * FROM TANQUE_LECHE WHERE id_tanque = 'tanque-01'")
-    disponible = float(tanque["litros_disponibles"]) if tanque else 0.0
-    if body.litros_vendidos > disponible + 1e-6:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail=f"Stock insuficiente en tanque: intentas vender {body.litros_vendidos} L pero solo hay {disponible:.1f} L aptos.",
-        )
-
+    id_finca = admin.get("id_finca") or "finca-01"
+    id_tanque = _tanque_id_for_finca(id_finca)
     monto_total = round(body.litros_vendidos * body.precio_unitario_litro, 2)
     id_trx = f"trx-{uuid.uuid4()}"
     id_venta = f"vle-{uuid.uuid4()}"
     ts = now_ms()
 
-    conn = get_connection()
-    try:
+    with transaction() as conn:
+        tanque = conn.fetch_one("SELECT * FROM TANQUE_LECHE WHERE id_tanque = ?", (id_tanque,))
+        disponible = float(tanque["litros_disponibles"]) if tanque else 0.0
+        if body.litros_vendidos > disponible + 1e-6:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=f"Stock insuficiente en tanque: intentas vender {body.litros_vendidos} L pero solo hay {disponible:.1f} L aptos.",
+            )
+
         conn.execute(
             """
             INSERT INTO TRANSACCIONES_FINANCIERAS (
-                id_transaccion, id_usuario, tipo_movimiento, categoria,
+                id_transaccion, id_finca, id_usuario, tipo_movimiento, categoria,
                 monto, fecha_transaccion, descripcion, creado_en
-            ) VALUES (?, ?, 'Ingreso', 'Venta de Leche', ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, 'Ingreso', 'Venta de Leche', ?, ?, ?, ?)
             """,
             (
                 id_trx,
+                id_finca,
                 admin["id_usuario"],
                 monto_total,
                 body.fecha_despacho[:10],
@@ -62,17 +77,18 @@ def registrar_venta_leche(body: VentaLecheRequest, admin=Depends(require_admin))
                 ts,
             ),
         )
-        # El trigger trg_cloud_descontar_leche_tanque descuenta litros_disponibles automáticamente
         conn.execute(
             """
             INSERT INTO VENTAS_LECHE (
-                id_venta_leche, id_tanque, id_transaccion, fecha_despacho,
+                id_venta_leche, id_finca, id_tanque, id_transaccion, fecha_despacho,
                 litros_vendidos, precio_unitario_litro, monto_total,
                 comprador_destino, id_usuario, creado_en
-            ) VALUES (?, 'tanque-01', ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 id_venta,
+                id_finca,
+                id_tanque,
                 id_trx,
                 body.fecha_despacho[:10],
                 body.litros_vendidos,
@@ -96,11 +112,13 @@ def registrar_venta_leche(body: VentaLecheRequest, admin=Depends(require_admin))
                 "litros_vendidos": body.litros_vendidos,
                 "monto_total": monto_total,
             },
+            id_finca=id_finca,
         )
-    finally:
-        conn.close()
+        nuevo_tanque = conn.fetch_one(
+            "SELECT litros_disponibles FROM TANQUE_LECHE WHERE id_tanque = ?",
+            (id_tanque,),
+        )
 
-    nuevo_tanque = fetch_one("SELECT litros_disponibles FROM TANQUE_LECHE WHERE id_tanque = 'tanque-01'")
     return {
         "id_venta_leche": id_venta,
         "id_transaccion": id_trx,
@@ -111,68 +129,77 @@ def registrar_venta_leche(body: VentaLecheRequest, admin=Depends(require_admin))
 
 @router.get("/ventas/canal")
 def listar_ventas_canal(admin=Depends(require_admin)):
+    id_finca = admin.get("id_finca") or "finca-01"
     rows = fetch_all(
         """
         SELECT vc.*, a.nombre_alias, a.hierro, u.nombre_completo AS nombre_usuario
         FROM VENTAS_CANAL vc
         JOIN ANIMALES a ON a.id_animal = vc.id_animal
         JOIN USUARIOS u ON u.id_usuario = vc.id_usuario
+        WHERE vc.id_finca = ?
         ORDER BY vc.creado_en DESC
-        """
+        """,
+        (id_finca,),
     )
     return {"total": len(rows), "ventas_canal": rows}
 
 
 @router.post("/ventas/canal", status_code=status.HTTP_201_CREATED)
 def registrar_venta_canal(body: VentaCanalRequest, admin=Depends(require_admin)):
-    animal = None
-    if body.id_animal:
-        animal = fetch_one("SELECT * FROM ANIMALES WHERE id_animal = ?", (body.id_animal,))
-    elif body.numero_identificador:
-        animal = fetch_one(
-            "SELECT * FROM ANIMALES WHERE numero_identificador = ? AND estado_actual = 'Activo'",
-            (body.numero_identificador.strip().lstrip("#"),),
-        )
-    if not animal or animal["estado_actual"] != "Activo":
-        raise HTTPException(status_code=404, detail="Animal activo no encontrado para venta en canal.")
-
-    # Bloqueo estricto por retiro sanitario de carne
+    id_finca = admin.get("id_finca") or "finca-01"
     fecha_ben = body.fecha_beneficio[:10]
-    retiro = fetch_one(
-        """
-        SELECT MAX(es.fecha_fin_retiro_carne) AS max_fin_carne, es.producto_usado
-        FROM ANIMAL_EVENTOS_SANITARIOS aes
-        JOIN EVENTOS_SANITARIOS es ON es.id_evento_sanitario = aes.id_evento_sanitario
-        WHERE aes.id_animal = ? AND aes.retiro_vigente = 1
-        """,
-        (animal["id_animal"],),
-    )
-    if retiro and retiro["max_fin_carne"] and retiro["max_fin_carne"] >= fecha_ben:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail=(
-                f"PROHIBIDO EL BENEFICIO SANITARIO: El animal #{animal['numero_identificador']} "
-                f"tiene retiro de carne vigente hasta {retiro['max_fin_carne']} ({retiro['producto_usado']})."
-            ),
-        )
-
     peso_canal = round(body.peso_vivo_kg * (body.rendimiento_canal_pct / 100.0), 2)
     monto_total = round(body.peso_vivo_kg * body.precio_kg, 2)
     id_trx = f"trx-{uuid.uuid4()}"
     id_vc = f"vca-{uuid.uuid4()}"
     ts = now_ms()
 
-    conn = get_connection()
-    try:
+    with transaction() as conn:
+        animal = None
+        if body.id_animal:
+            animal = conn.fetch_one(
+                "SELECT * FROM ANIMALES WHERE id_animal = ? AND id_finca = ?",
+                (body.id_animal, id_finca),
+            )
+        elif body.numero_identificador:
+            animal = conn.fetch_one(
+                "SELECT * FROM ANIMALES WHERE id_finca = ? AND numero_identificador = ? AND estado_actual = 'Activo'",
+                (id_finca, body.numero_identificador.strip().lstrip("#")),
+            )
+        if not animal or animal["estado_actual"] != "Activo":
+            raise HTTPException(
+                status_code=404,
+                detail="Animal activo no encontrado en tu finca para venta en canal.",
+            )
+
+        retiro = conn.fetch_one(
+            """
+            SELECT MAX(es.fecha_fin_retiro_carne) AS max_fin_carne, es.producto_usado
+            FROM ANIMAL_EVENTOS_SANITARIOS aes
+            JOIN EVENTOS_SANITARIOS es ON es.id_evento_sanitario = aes.id_evento_sanitario
+            WHERE aes.id_animal = ? AND aes.retiro_vigente = 1
+            """,
+            (animal["id_animal"],),
+        )
+        if retiro and retiro["max_fin_carne"] and retiro["max_fin_carne"] >= fecha_ben:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=(
+                    f"PROHIBIDO EL BENEFICIO SANITARIO: El animal #{animal['numero_identificador']} "
+                    f"tiene retiro de carne vigente hasta {retiro['max_fin_carne']} ({retiro['producto_usado']})."
+                ),
+            )
+
         conn.execute(
             """
             INSERT INTO TRANSACCIONES_FINANCIERAS (
-                id_transaccion, id_usuario, tipo_movimiento, categoria,
+                id_transaccion, id_finca, id_usuario, tipo_movimiento, categoria,
                 monto, fecha_transaccion, descripcion, creado_en
-            ) VALUES (?, ?, 'Ingreso', 'Venta de Canal', ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, 'Ingreso', 'Venta de Canal', ?, ?, ?, ?)
             """,
             (
                 id_trx,
+                id_finca,
                 admin["id_usuario"],
                 monto_total,
                 fecha_ben,
@@ -180,19 +207,18 @@ def registrar_venta_canal(body: VentaCanalRequest, admin=Depends(require_admin))
                 ts,
             ),
         )
-        # El trigger trg_cloud_desincorporar_animal_canal cambia estado_actual = 'Desincorporado / Canal'
-        # liberando el numero_identificador en uq_numero_id_activo
         conn.execute(
             """
             INSERT INTO VENTAS_CANAL (
-                id_venta_canal, id_animal, id_transaccion, id_numero_liberado,
+                id_venta_canal, id_finca, id_animal, id_transaccion, id_numero_liberado,
                 fecha_beneficio, peso_vivo_kg, rendimiento_canal_pct,
                 peso_canal_kg, precio_kg, monto_total, comprador_matadero,
                 id_usuario, creado_en
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 id_vc,
+                id_finca,
                 animal["id_animal"],
                 id_trx,
                 animal["numero_identificador"],
@@ -221,9 +247,8 @@ def registrar_venta_canal(body: VentaCanalRequest, admin=Depends(require_admin))
                 "monto_total": monto_total,
                 "comprador_matadero": body.comprador_matadero.strip(),
             },
+            id_finca=id_finca,
         )
-    finally:
-        conn.close()
 
     return {
         "id_venta_canal": id_vc,
@@ -234,36 +259,57 @@ def registrar_venta_canal(body: VentaCanalRequest, admin=Depends(require_admin))
     }
 
 
+def _calcular_kpis_financieros_sql(id_finca: str) -> dict:
+    tot = fetch_one(
+        """
+        SELECT
+            COALESCE(SUM(CASE WHEN tipo_movimiento = 'Ingreso' THEN monto ELSE 0 END), 0.0) AS ingresos,
+            COALESCE(SUM(CASE WHEN tipo_movimiento = 'Egreso'  THEN monto ELSE 0 END), 0.0) AS egresos
+        FROM TRANSACCIONES_FINANCIERAS
+        WHERE id_finca = ?
+        """,
+        (id_finca,),
+    )
+    ingresos = round(float(tot["ingresos"]), 2) if tot else 0.0
+    egresos = round(float(tot["egresos"]), 2) if tot else 0.0
+    utilidad = round(ingresos - egresos, 2)
+
+    litros_row = fetch_one(
+        "SELECT COALESCE(SUM(cantidad_litros), 0) AS total_litros FROM REGISTROS_ORDENO WHERE id_finca = ?",
+        (id_finca,),
+    )
+    total_litros = float(litros_row["total_litros"]) if litros_row else 0.0
+    costo_por_litro = round(egresos / total_litros, 3) if total_litros > 0 else 0.0
+
+    return {
+        "total_ingresos": ingresos,
+        "total_egresos": egresos,
+        "utilidad_neta": utilidad,
+        "total_litros_producidos": total_litros,
+        "costo_directo_por_litro": costo_por_litro,
+    }
+
+
 @router.get("/finanzas")
-def resumen_y_libro_financiero(admin=Depends(require_admin)):
+def resumen_y_libro_financiero(
+    limit: int = Query(default=100, ge=1, le=200),
+    admin=Depends(require_admin),
+):
+    id_finca = admin.get("id_finca") or "finca-01"
+    kpis = _calcular_kpis_financieros_sql(id_finca)
     movimientos = fetch_all(
         """
         SELECT tf.*, u.nombre_completo AS nombre_usuario
         FROM TRANSACCIONES_FINANCIERAS tf
         JOIN USUARIOS u ON u.id_usuario = tf.id_usuario
+        WHERE tf.id_finca = ?
         ORDER BY tf.fecha_transaccion DESC, tf.creado_en DESC
-        """
+        LIMIT ?
+        """,
+        (id_finca, limit),
     )
-    ingresos = round(
-        sum(float(m["monto"]) for m in movimientos if m["tipo_movimiento"] == "Ingreso"), 2
-    )
-    egresos = round(
-        sum(float(m["monto"]) for m in movimientos if m["tipo_movimiento"] == "Egreso"), 2
-    )
-    utilidad = round(ingresos - egresos, 2)
-
-    litros_row = fetch_one("SELECT COALESCE(SUM(cantidad_litros), 0) AS total_litros FROM REGISTROS_ORDENO")
-    total_litros = float(litros_row["total_litros"]) if litros_row else 0.0
-    costo_por_litro = round(egresos / total_litros, 3) if total_litros > 0 else 0.0
-
     return {
-        "kpis": {
-            "total_ingresos": ingresos,
-            "total_egresos": egresos,
-            "utilidad_neta": utilidad,
-            "total_litros_producidos": total_litros,
-            "costo_directo_por_litro": costo_por_litro,
-        },
+        "kpis": kpis,
         "transacciones": movimientos,
     }
 
@@ -272,19 +318,20 @@ def resumen_y_libro_financiero(admin=Depends(require_admin)):
 def registrar_transaccion_financiera(
     body: TransaccionFinancieraRequest, admin=Depends(require_admin)
 ):
+    id_finca = admin.get("id_finca") or "finca-01"
     id_trx = f"trx-{uuid.uuid4()}"
     ts = now_ms()
-    conn = get_connection()
-    try:
+    with transaction() as conn:
         conn.execute(
             """
             INSERT INTO TRANSACCIONES_FINANCIERAS (
-                id_transaccion, id_usuario, tipo_movimiento, categoria,
+                id_transaccion, id_finca, id_usuario, tipo_movimiento, categoria,
                 monto, fecha_transaccion, descripcion, creado_en
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 id_trx,
+                id_finca,
                 admin["id_usuario"],
                 body.tipo_movimiento,
                 body.categoria.strip(),
@@ -303,29 +350,33 @@ def registrar_transaccion_financiera(
             entidad_afectada="TRANSACCIONES_FINANCIERAS",
             id_entidad_afectada=id_trx,
             datos=body.model_dump(),
+            id_finca=id_finca,
         )
-    finally:
-        conn.close()
     return {"id_transaccion": id_trx, "mensaje": "Transacción registrada correctamente."}
 
 
 @router.get("/admin/resumen-rapido")
 def obtener_resumen_ejecutivo_admin(admin=Depends(require_admin)):
-    """Alimenta la pantalla principal 'Estado Actual de la Finca' de Inicio (Admin)."""
+    id_finca = admin.get("id_finca") or "finca-01"
+    id_tanque = _tanque_id_for_finca(id_finca)
     hoy_iso = date.today().isoformat()
-    tanque = fetch_one("SELECT * FROM TANQUE_LECHE WHERE id_tanque = 'tanque-01'")
+    tanque = fetch_one("SELECT * FROM TANQUE_LECHE WHERE id_tanque = ?", (id_tanque,))
     ord_hoy = fetch_one(
-        "SELECT COALESCE(SUM(cantidad_litros), 0) AS litros_hoy FROM REGISTROS_ORDENO WHERE substr(fecha_hora, 1, 10) = ? AND es_descarte = 0",
-        (hoy_iso,),
+        "SELECT COALESCE(SUM(cantidad_litros), 0) AS litros_hoy FROM REGISTROS_ORDENO WHERE id_finca = ? AND substr(fecha_hora, 1, 10) = ? AND es_descarte = 0",
+        (id_finca, hoy_iso),
     )
     censo = fetch_one(
         """
         SELECT COUNT(*) AS activos,
                COALESCE(SUM(CASE WHEN esta_prenada = 1 THEN 1 ELSE 0 END), 0) AS prenadas
-        FROM ANIMALES WHERE estado_actual = 'Activo'
-        """
+        FROM ANIMALES WHERE id_finca = ? AND estado_actual = 'Activo'
+        """,
+        (id_finca,),
     )
-    en_canal = fetch_one("SELECT COUNT(*) AS total_canal FROM VENTAS_CANAL")
+    en_canal = fetch_one(
+        "SELECT COUNT(*) AS total_canal FROM VENTAS_CANAL WHERE id_finca = ?",
+        (id_finca,),
+    )
 
     alertas_retiro = fetch_all(
         """
@@ -335,21 +386,23 @@ def obtener_resumen_ejecutivo_admin(admin=Depends(require_admin)):
         JOIN EVENTOS_SANITARIOS es ON es.id_evento_sanitario = aes.id_evento_sanitario
         JOIN ANIMALES a ON a.id_animal = aes.id_animal
         WHERE aes.retiro_vigente = 1
+          AND a.id_finca = ?
           AND a.estado_actual = 'Activo'
           AND (es.fecha_fin_retiro_leche >= ? OR es.fecha_fin_retiro_carne >= ?)
         """,
-        (hoy_iso, hoy_iso),
+        (id_finca, hoy_iso, hoy_iso),
     )
 
     alertas_secado = fetch_all(
         """
         SELECT id_animal, numero_identificador, nombre_alias, condicion_fisiologica
         FROM ANIMALES
-        WHERE estado_actual = 'Activo' AND condicion_fisiologica = 'Vaca seca'
-        """
+        WHERE id_finca = ? AND estado_actual = 'Activo' AND condicion_fisiologica = 'Vaca seca'
+        """,
+        (id_finca,),
     )
 
-    finanzas = resumen_y_libro_financiero(admin=admin)["kpis"]
+    finanzas = _calcular_kpis_financieros_sql(id_finca)
 
     return {
         "estado_finca": {
@@ -376,16 +429,17 @@ def consultar_bitacora_auditoria(
     modulo: Optional[str] = None,
     origen: Optional[str] = None,
     q: Optional[str] = None,
-    limit: int = 100,
+    limit: int = Query(default=100, ge=1, le=200),
     admin=Depends(require_admin),
 ):
+    id_finca = admin.get("id_finca") or "finca-01"
     sql = """
         SELECT h.*, u.nombre_completo AS nombre_usuario, u.identificador_acceso
         FROM HISTORIAL_ACCIONES h
         JOIN USUARIOS u ON u.id_usuario = h.id_usuario
-        WHERE 1 = 1
+        WHERE h.id_finca = ?
     """
-    params = []
+    params = [id_finca]
     if rol and rol.upper() != "TODOS":
         sql += " AND h.rol_momento = ?"
         params.append(rol)

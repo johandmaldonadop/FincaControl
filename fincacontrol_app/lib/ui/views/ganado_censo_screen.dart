@@ -143,11 +143,11 @@ class _GanadoCensoScreenState extends State<GanadoCensoScreen> {
     final peso = double.tryParse(_pesoCtrl.text.trim()) ?? 0.0;
     final razas = widget.vm.razas;
 
-    if (numClean.isEmpty || alias.isEmpty || peso <= 0 || razas.isEmpty) {
+    if (numClean.isEmpty || peso <= 0 || razas.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text(
-            '⚠️ Indica N° Identificador, Nombre/Alias y un Peso válido (> 0 kg).',
+            '⚠️ Indica el N° Identificador y un Peso válido (> 0 kg).',
           ),
         ),
       );
@@ -569,8 +569,8 @@ class _GanadoCensoScreenState extends State<GanadoCensoScreen> {
                   textCapitalization: TextCapitalization.words,
                   textInputAction: TextInputAction.next,
                   decoration: const InputDecoration(
-                    labelText: 'Nombre o Alias *',
-                    hintText: 'Ej: Mariposa',
+                    labelText: 'Nombre o Alias (Opcional)',
+                    hintText: 'Ej: Mariposa (puedes dejarlo vacío)',
                   ),
                 ),
               ),

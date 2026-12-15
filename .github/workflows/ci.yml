@@ -1,0 +1,56 @@
+name: FincaControl CI
+
+on:
+  push:
+    branches: [main, Jose]
+  pull_request:
+    branches: [main]
+
+jobs:
+  backend-tests:
+    name: Backend FastAPI (pytest)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+          cache-dependency-path: backend/requirements*.txt
+
+      - name: Install backend dependencies
+        run: pip install -r requirements-dev.txt
+
+      - name: Run isolated pytest suite
+        run: pytest tests -v
+
+  flutter-tests:
+    name: Frontend Flutter (analyze & test)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: fincacontrol_app
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Flutter stable
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Get Flutter packages
+        run: flutter pub get
+
+      - name: Run static analysis
+        run: flutter analyze
+
+      - name: Run unit & widget tests
+        run: flutter test
