@@ -3,7 +3,7 @@
 > **Proyecto:** FincaControl — Sistema Integral de Gestión Ganadera de Doble Propósito (Leche y Carne)  
 > **Autores (Grupo 3):** Johan Maldonado – José Chacón  
 > **Fecha de Corte:** Diciembre de 2026  
-> **Estado General:** Infraestructura Cloud activa (`SQLite Cloud`), API REST operativa (`FastAPI /api/v1`) y Primera Entrega Funcional de la Aplicación Móvil Android (`Flutter`) compilada y verificada en dispositivo físico.
+> **Estado General:** **100% del MVP Completado y Endurecido para Producción** — Base de Datos `SQLite Cloud` (14 tablas + 3 triggers), API REST `FastAPI /api/v1` desplegada en **Render** (`https://fincacontrol.onrender.com`), Aplicación Móvil Android (`Flutter`) con los **7 módulos completos (Sprints 1–5)**, almacenamiento seguro de tokens (`flutter_secure_storage` + `PBKDF2`), **15 pruebas automatizadas** (`6 pytest` + `9 Flutter`) y APK de producción (`app-release.apk`) compilado.
 
 ---
 
@@ -96,13 +96,16 @@ Se construyó la primera iteración funcional de la aplicación Android en **Flu
    * La app **no depende de tener internet para iniciar sesión ni para trabajar**. Aunque el productor elija *Guardar en Local*, todos los registros quedan respaldados en el SQLite del teléfono y un monitor en segundo plano envía automáticamente todo lo pendiente (`BOOTSTRAP_INICIAL`, ajustes, razas, usuarios y capturas `FIFO`) hacia `SQLite Cloud` en cuanto detecta conexión disponible.
 3. **Inicio de Sesión Real sin Perfiles Precargados (`login_screen.dart`):**
    * Pantalla limpia de producción con usuario y contraseña/PIN individuales, validación en línea contra la API o validación **Offline** contra el `hash SHA-256` local cuando no hay cobertura en la finca.
-4. **Pantallas Operativas Integradas en esta Entrega:**
+4. **Módulos Operativos Completos (100% del MVP — Sprints 1 al 5):**
    * **Contenedor Android (`app_shell_screen.dart`):** Cabecera con menú lateral `☰`, indicador vivo **En Línea / Modo Local** con contador de pendientes y barra inferior por rol.
-   * **Inicio Ejecutivo del Administrador (`admin_home_screen.dart`):** Tarjetas `2×2` de *Estado Actual de la Finca*, accesos rápidos responsivos a módulos y panel de *Alertas Prioritarias*.
-   * **Usuarios y Roles (`usuarios_screen.dart` — `HU-21`):** Creación de cuentas de trabajadores con cargo libre, cambio de contraseña/PIN y suspensión lógica (`activo = false`) funcionando tanto en local como en línea.
-   * **Configuración de Finca y Catálogo de Razas (`configuracion_screen.dart`):** Edición de parámetros maestros e incorporación de razas personalizadas.
-   * **Pantalla Principal del Operador (`operador_home_screen.dart`):** Buscador instantáneo en corral `O(1)` sobre caché SQLite local, filtros por estado, semáforo sanitario verde/rojo, las 4 tarjetas grandes de captura y panel en vivo de la **Cola Offline `FIFO`**.
-   * *(Alcance pendiente para la siguiente iteración de código: formularios internos detallados de Ordeño, Pesaje, Sanidad, Reproducción/Partos, Censo completo, Caja/Costos y Bitácora de Auditoría).*
+   * **Módulo 1 — Inicio Ejecutivo (`admin_home_screen.dart`), Usuarios/Roles (`usuarios_screen.dart`) y Configuración (`configuracion_screen.dart`):** KPIs en vivo, gestión de personal con cargo libre y catálogo de razas.
+   * **Módulo 2 — Ganado, Censo y Venta en Canal (`ganado_censo_screen.dart`, `hoja_vida_sheet.dart`):** Inventario vivo con unicidad `O(1)`, reglas zootécnicas de preñez, ficha genealógica digital y liquidación en matadero con liberación automática de arete.
+   * **Módulo 3 — Ordeño/Tanque (`ordeno_tanque_screen.dart`) y Carne/Pesaje (`pesaje_carne_screen.dart`):** Captura individual o en planilla de vaquera con descarte automático por retiro, despacho comercial del tanque y pesaje en manga con cálculo de `GDP (kg/día)`.
+   * **Módulo 4 — Sanidad y Retiros (`sanidad_screen.dart`):** Tratamientos individuales y por lote con vademécum INSAI y bloqueo sanitario instantáneo en `O(1)`.
+   * **Módulo 5 — Reproducción, Secado y Partos (`reproduccion_screen.dart`):** Alertas de consanguinidad/endogamia, proyección automática de parto (`+283 d`) y secado (`-60 d`), y alta automática de cría en partos (online y offline con sufijo `-PEND`).
+   * **Módulo 6 — Caja, Costos Directos y Costo `$/L` (`finanzas_screen.dart`):** Flujo de caja operativo, punto de equilibrio lechero frente al precio de referencia, desglose por categoría y libro contable unificado (solo Administrador).
+   * **Módulo 7 — Historial Inmutable de Auditoría (`auditoria_screen.dart`):** Bitácora *append-only* filtrable por rol, módulo y conectividad (solo Administrador).
+   * **Endurecimiento Productivo y QA (`PLAN_DE_MEJORAS_PROYECTO.md`):** Cierre de `bootstrap-inicial` (`403`), transacciones atómicas `BEGIN IMMEDIATE`, pool de conexiones a `SQLite Cloud`, `Refresh Tokens` + `flutter_secure_storage`, `PBKDF2-HMAC-SHA256` offline, sincronización paralela (`Future.wait`), `txn.batch()` + `WAL`, CI en `.github/workflows/ci.yml` y **15 pruebas automatizadas aprobadas** (`6 pytest` + `9 Flutter`).
 
 ---
 

@@ -63,15 +63,15 @@ def init_sqlite_cloud():
         ts = now_ms()
 
         # 1. Seed CONFIGURACION_FINCA
-        cur = conn.execute("SELECT COUNT(*) FROM CONFIGURACION_FINCA WHERE id_config = 1;")
+        cur = conn.execute("SELECT COUNT(*) FROM CONFIGURACION_FINCA WHERE id_finca = 'finca-01';")
         if cur.fetchone()[0] == 0:
             conn.execute(
                 """
                 INSERT INTO CONFIGURACION_FINCA (
-                    id_config, nombre_finca, hierro_oficial, proposito_principal,
+                    id_finca, nombre_finca, hierro_oficial, proposito_principal,
                     ubicacion, capacidad_tanque_litros, precio_ref_leche,
                     precio_ref_carne_kg, dias_gestacion_ref, dias_alerta_secado, actualizado_en
-                ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES ('finca-01', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     "Hacienda La Esperanza",
@@ -93,9 +93,9 @@ def init_sqlite_cloud():
             conn.execute(
                 """
                 INSERT INTO TANQUE_LECHE (
-                    id_tanque, capacidad_maxima_litros, litros_disponibles,
+                    id_tanque, id_finca, capacidad_maxima_litros, litros_disponibles,
                     temperatura_celsius, ultima_actualizacion
-                ) VALUES ('tanque-01', 2000.0, 0.0, 4.0, ?)
+                ) VALUES ('tanque-01', 'finca-01', 2000.0, 0.0, 4.0, ?)
                 """,
                 (ts,),
             )

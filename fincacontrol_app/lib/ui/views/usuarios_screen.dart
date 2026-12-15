@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../domain/models/app_models.dart';
 import '../core/agro_theme.dart';
 import '../view_models/app_view_model.dart';
+import 'activar_nube_sheet.dart';
 
 class UsuariosScreen extends StatefulWidget {
   final AppViewModel vm;
@@ -191,8 +192,47 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
 
           const SizedBox(height: 18),
 
-          // Formulario de Alta con Cargo Libre + Sugerencias
-          Container(
+          if (widget.vm.esModoSoloLocal) ...[
+            Container(
+              padding: const EdgeInsets.all(18),
+              decoration: BoxDecoration(
+                color: AgroColors.warningBg,
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(color: AgroColors.warningBorder, width: 1.8),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Text(
+                    '☁️ Activa primero tu Cuenta Principal en la Nube',
+                    style: TextStyle(
+                      fontSize: 16.5,
+                      fontWeight: FontWeight.w800,
+                      color: AgroColors.warningText,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  const Text(
+                    'Actualmente estás usando FincaControl en Modo Local (sin cuenta). Para registrar trabajadores con usuarios únicos verificados y conectar varios teléfonos a tu finca, conéctate a internet y crea tu cuenta principal.',
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      color: AgroColors.textMain,
+                      height: 1.35,
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  ElevatedButton.icon(
+                    onPressed: () => mostrarHojaActivarNube(context, widget.vm),
+                    icon: const Icon(Icons.cloud_upload_outlined),
+                    label: const Text('Crear Cuenta en la Nube Ahora'),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 18),
+          ] else
+            // Formulario de Alta con Cargo Libre + Sugerencias
+            Container(
             padding: const EdgeInsets.all(18),
             decoration: BoxDecoration(
               color: Colors.white,

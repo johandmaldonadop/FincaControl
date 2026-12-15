@@ -34,9 +34,9 @@ class AppViewModel extends ChangeNotifier {
   bool cargando = false;
   String? mensajeError;
 
-  // Control del flujo inicial estilo Play Store
+  // Control del flujo inicial: 'NUBE' (cuenta verificada + multi-finca) vs 'SOLO_LOCAL' (sin cuenta)
   bool onboardingCompletado = false;
-  String modoPreferido = 'LOCAL'; // 'NUBE' | 'LOCAL'
+  String modoPreferido = 'SOLO_LOCAL'; // 'NUBE' | 'SOLO_LOCAL' | 'LOCAL'
 
   UsuarioSistema? usuarioActual;
   ModuloActivo moduloActual = ModuloActivo.inicioAdmin;
@@ -77,6 +77,8 @@ class AppViewModel extends ChangeNotifier {
   bool get requiereConfiguracionInicial => !onboardingCompletado;
   bool get sesionAutenticada => usuarioActual != null;
   bool get esAdmin => usuarioActual?.rol == RolUsuario.administrador;
+  bool get esModoSoloLocal => modoPreferido == 'SOLO_LOCAL';
+  bool get _permitirRedOperativa => !pausaManualSinSenal && !esModoSoloLocal;
   String get urlServidor => repo.api.baseUrl;
   int get colaPendienteCount => repo.cantidadColaPendiente;
   List<OperacionColaCampo> get colaPendiente => repo.colaPendienteMemoria;
@@ -95,10 +97,23 @@ class AppViewModel extends ChangeNotifier {
 
   void _iniciarMonitorSincronizacionAutomatica() {
     _syncTimer?.cancel();
-    if (!habilitarMonitorAutomatico) return;
-    _syncTimer = Timer.periodic(const Duration(seconds: 20), (_) {
-      verificarYSincronizarEnSegundoPlano();
+    if (!habilitarMonitorAutomatico || esModoSoloLocal) return;
+    // MEJ-11: Respaldo pasivo cada 2 minutos solo para fincas con cuenta en Nube
+    _syncTimer = Timer.periodic(const Duration(minutes: 2), (_) {
+      if (!esModoSoloLocal && (repo.cantidadColaPendiente > 0 || !enLinea)) {
+        verificarYSincronizarEnSegundoPlano();
+      }
     });
+  }
+
+  /// Disparado automáticamente por WidgetsBindingObserver al volver la app a primer plano (MEJ-11).
+  void onAppResumed() {
+    if (!habilitarMonitorAutomatico ||
+        !onboardingCompletado ||
+        esModoSoloLocal) {
+      return;
+    }
+    unawaited(verificarYSincronizarEnSegundoPlano());
   }
 
   Future<void> inicializar() async {
@@ -117,8 +132,9 @@ class AppViewModel extends ChangeNotifier {
             ? ModuloActivo.inicioAdmin
             : ModuloActivo.terminalOperador;
         await cargarDatosLocalesInmediatos();
-        // Intenta conectar y sincronizar en segundo plano sin bloquear el arranque offline
-        unawaited(verificarYSincronizarEnSegundoPlano());
+        if (!esModoSoloLocal) {
+          unawaited(verificarYSincronizarEnSegundoPlano());
+        }
       }
       _iniciarMonitorSincronizacionAutomatica();
     } catch (_) {
@@ -154,10 +170,13 @@ class AppViewModel extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Aunque el usuario haya elegido Modo Local, si hay conexión a internet
-  /// sube automáticamente todo lo pendiente a la base de datos central (SQLite Cloud).
+  /// Sincroniza en segundo plano únicamente si la finca ya cuenta con respaldo en Nube.
+  /// En Modo SOLO_LOCAL jamás sube nada sin que el usuario cree primero su cuenta verificada.
   Future<int> verificarYSincronizarEnSegundoPlano() async {
-    if (pausaManualSinSenal || _sincronizandoFondo || !onboardingCompletado) {
+    if (esModoSoloLocal ||
+        pausaManualSinSenal ||
+        _sincronizandoFondo ||
+        !onboardingCompletado) {
       return 0;
     }
     _sincronizandoFondo = true;
@@ -188,56 +207,78 @@ class AppViewModel extends ChangeNotifier {
   }
 
   Future<void> refrescarDatosDesdeServidorSilencioso() async {
-    if (!sesionAutenticada || !enLinea || pausaManualSinSenal) return;
+    if (!sesionAutenticada ||
+        !enLinea ||
+        pausaManualSinSenal ||
+        esModoSoloLocal) {
+      return;
+    }
     try {
       final (cfg, listaRazas) = await repo.sincronizarCacheDesdeServidor();
       configuracion = cfg;
       razas = listaRazas;
 
-      final (_, dispTanque) = await repo.api.obtenerConfiguracion();
+      // MEJ-11: Paralelizar descargas independientes con Future.wait para reducir latencia WAN
+      final baseResults = await Future.wait<dynamic>([
+        repo.api.obtenerConfiguracion(),
+        repo.api.listarEventosSanitarios(),
+        repo.api.listarOrdenos(),
+        repo.api.listarPesajes(),
+        repo.api.listarEventosReproductivos(),
+      ]);
+
+      final (_, dispTanque) = baseResults[0] as (ConfiguracionFinca, double);
+      final sanRemoto = baseResults[1] as List<EventoSanitarioItem>;
+      final ordRemoto = baseResults[2] as List<RegistroOrdenoItem>;
+      final pesRemoto = baseResults[3] as List<RegistroPesajeItem>;
+      final repRemoto = baseResults[4] as List<EventoReproductivoItem>;
+
       litrosDisponiblesTanque = dispTanque;
-      await repo.guardarLitrosTanqueCache(dispTanque);
-
-      final sanRemoto = await repo.api.listarEventosSanitarios();
       historialSanidad = sanRemoto;
-      await repo.guardarSanidadCache(sanRemoto);
-
-      final ordRemoto = await repo.api.listarOrdenos();
       historialOrdenos = ordRemoto;
-      await repo.guardarOrdenosCache(ordRemoto);
-
-      final pesRemoto = await repo.api.listarPesajes();
       historialPesajes = pesRemoto;
-      await repo.guardarPesajesCache(pesRemoto);
-
-      final repRemoto = await repo.api.listarEventosReproductivos();
       historialReproduccion = repRemoto;
-      await repo.guardarReproduccionCache(repRemoto);
+
+      await Future.wait([
+        repo.guardarLitrosTanqueCache(dispTanque),
+        repo.guardarSanidadCache(sanRemoto),
+        repo.guardarOrdenosCache(ordRemoto),
+        repo.guardarPesajesCache(pesRemoto),
+        repo.guardarReproduccionCache(repRemoto),
+      ]);
 
       if (esAdmin) {
-        final resumenRemoto = await repo.api.obtenerResumenRapidoAdmin();
+        final adminResults = await Future.wait<dynamic>([
+          repo.api.obtenerResumenRapidoAdmin(),
+          repo.api.listarUsuarios(),
+          repo.api.listarVentasCanal(),
+          repo.api.listarVentasLeche(),
+          repo.api.obtenerFinanzasResumenYLibro(),
+          repo.api.consultarHistorialAuditoria(),
+        ]);
+
+        final resumenRemoto = adminResults[0] as ResumenEjecutivoAdmin;
+        final remotos = adminResults[1] as List<UsuarioSistema>;
+        final ventasRemotas = adminResults[2] as List<VentaCanalRegistro>;
+        final ventasLecheRemotas = adminResults[3] as List<VentaLecheRegistro>;
+        final (finKpis, finTxs) = adminResults[4]
+            as (ResumenFinancieroKpis, List<TransaccionFinancieraItem>);
+        final audRemota = adminResults[5] as List<RegistroAuditoriaItem>;
+
         resumenAdmin = resumenRemoto;
-        await repo.guardarResumenAdminCache(resumenRemoto);
-
-        final remotos = await repo.api.listarUsuarios();
         directorioUsuarios = remotos;
-
-        final ventasRemotas = await repo.api.listarVentasCanal();
         historialVentasCanal = ventasRemotas;
-        await repo.guardarVentasCanalCache(ventasRemotas);
-
-        final ventasLecheRemotas = await repo.api.listarVentasLeche();
         historialVentasLeche = ventasLecheRemotas;
-        await repo.guardarVentasLecheCache(ventasLecheRemotas);
-
-        final (finKpis, finTxs) =
-            await repo.api.obtenerFinanzasResumenYLibro();
         resumenFinanciero = finKpis;
         libroFinanciero = finTxs;
-        await repo.guardarFinanzasCache(finTxs);
 
-        final audRemota = await repo.api.consultarHistorialAuditoria();
-        await repo.guardarAuditoriaCache(audRemota);
+        await Future.wait([
+          repo.guardarResumenAdminCache(resumenRemoto),
+          repo.guardarVentasCanalCache(ventasRemotas),
+          repo.guardarVentasLecheCache(ventasLecheRemotas),
+          repo.guardarFinanzasCache(finTxs),
+          repo.guardarAuditoriaCache(audRemota),
+        ]);
         historialAuditoria = await repo.construirAuditoriaCombinadaLocal(
           usuarioActual: usuarioActual,
         );
@@ -253,8 +294,40 @@ class AppViewModel extends ChangeNotifier {
     notifyListeners();
   }
 
+  // --- Verificación en vivo de disponibilidad global de @usuario ---
+
+  Future<(bool, String)> verificarDisponibilidadUsuarioNube(
+    String login,
+  ) async {
+    final clean = login.trim().toLowerCase().replaceAll(' ', '');
+    if (clean.length < 3) {
+      return (
+        false,
+        'El nombre de usuario debe tener al menos 3 caracteres sin espacios.',
+      );
+    }
+    try {
+      final salud = await repo.api.verificarSaludServidor();
+      if (!salud) {
+        return (
+          false,
+          'No hay conexión con el servidor en la nube. Conéctate a internet para verificar disponibilidad.',
+        );
+      }
+      return await repo.api.verificarDisponibilidadUsuario(clean);
+    } on ApiException catch (e) {
+      return (false, e.message);
+    } catch (_) {
+      return (
+        false,
+        'No se pudo conectar al servidor para comprobar el nombre de usuario.',
+      );
+    }
+  }
+
   // --- Acciones del Asistente de Configuración Inicial (Primera Vez) ---
 
+  /// Opción Nube: Verifica disponibilidad global del @usuario, crea finca aislada (id_finca) y respalda en Render/SQLite Cloud.
   Future<bool> finalizarOnboardingConectadoNube({
     required String nombreCompleto,
     required String cedulaTelefono,
@@ -290,7 +363,7 @@ class AppViewModel extends ChangeNotifier {
       return false;
     } catch (_) {
       mensajeError =
-          'No se pudo conectar al servidor (${repo.api.baseUrl}). Revisa tu conexión o elige "Guardar en Local y Continuar Sin Internet".';
+          'No se pudo conectar al servidor en la nube. Verifica tu conexión a internet o regresa al Paso 1 para usar Modo Local.';
       return false;
     } finally {
       cargando = false;
@@ -298,6 +371,32 @@ class AppViewModel extends ChangeNotifier {
     }
   }
 
+  /// Opción Modo Local Puro (Sin Cuenta): No pide usuario ni contraseña; guarda la finca localmente en el teléfono.
+  Future<void> finalizarOnboardingSoloLocal({
+    required ConfiguracionFinca datosFinca,
+  }) async {
+    cargando = true;
+    mensajeError = null;
+    notifyListeners();
+    try {
+      final user = await repo.completarOnboardingSoloLocal(
+        configuracion: datosFinca,
+      );
+      onboardingCompletado = true;
+      modoPreferido = 'SOLO_LOCAL';
+      usuarioActual = user;
+      enLinea = false;
+      pausaManualSinSenal = false;
+      moduloActual = ModuloActivo.inicioAdmin;
+      _syncTimer?.cancel();
+      await cargarDatosLocalesInmediatos();
+    } finally {
+      cargando = false;
+      notifyListeners();
+    }
+  }
+
+  /// Flujo offline con cuenta local precreada (usado en pruebas offline multi-rol sin servidor).
   Future<void> finalizarOnboardingEnModoLocal({
     required String nombreCompleto,
     required String cedulaTelefono,
@@ -326,8 +425,49 @@ class AppViewModel extends ChangeNotifier {
       moduloActual = ModuloActivo.inicioAdmin;
       await cargarDatosLocalesInmediatos();
       _iniciarMonitorSincronizacionAutomatica();
-      // Si en ese instante sí hay internet disponible, sincroniza en segundo plano automáticamente
       unawaited(verificarYSincronizarEnSegundoPlano());
+    } finally {
+      cargando = false;
+      notifyListeners();
+    }
+  }
+
+  /// Puente Voluntario SOLO_LOCAL -> NUBE:
+  /// Crea una cuenta verificada con conexión a internet y sube todos los registros locales acumulados.
+  Future<(bool, int)> activarNubeDesdeModoLocal({
+    required String nombreCompleto,
+    required String cedulaTelefono,
+    required String cargoFinca,
+    required String identificadorAcceso,
+    required String credencial,
+  }) async {
+    cargando = true;
+    mensajeError = null;
+    notifyListeners();
+    try {
+      final (user, subidos) = await repo.migrarFincaLocalANube(
+        nombreCompleto: nombreCompleto,
+        cedulaTelefono: cedulaTelefono,
+        cargoFinca: cargoFinca,
+        identificadorAcceso: identificadorAcceso,
+        credencial: credencial,
+      );
+      onboardingCompletado = true;
+      modoPreferido = 'NUBE';
+      usuarioActual = user;
+      enLinea = true;
+      pausaManualSinSenal = false;
+      await cargarDatosLocalesInmediatos();
+      await refrescarDatosDesdeServidorSilencioso();
+      _iniciarMonitorSincronizacionAutomatica();
+      return (true, subidos);
+    } on ApiException catch (e) {
+      mensajeError = e.message;
+      return (false, 0);
+    } catch (_) {
+      mensajeError =
+          'No se pudo conectar al servidor en la nube para crear tu cuenta.';
+      return (false, 0);
     } finally {
       cargando = false;
       notifyListeners();
@@ -363,7 +503,7 @@ class AppViewModel extends ChangeNotifier {
       return false;
     } catch (_) {
       mensajeError =
-          'No se pudo conectar al servidor (${repo.api.baseUrl}) para vincular este teléfono.';
+          'No se pudo conectar al servidor en la nube para vincular este teléfono.';
       return false;
     } finally {
       cargando = false;
@@ -387,7 +527,7 @@ class AppViewModel extends ChangeNotifier {
       final (user, autenticadoOnline) = await repo.iniciarSesion(
         identificador,
         credencial,
-        permitirRed: !pausaManualSinSenal,
+        permitirRed: _permitirRedOperativa,
       );
       usuarioActual = user;
       enLinea = autenticadoOnline;
@@ -412,6 +552,7 @@ class AppViewModel extends ChangeNotifier {
   }
 
   Future<void> cerrarSesion() async {
+    if (esModoSoloLocal) return;
     await repo.cerrarSesion();
     usuarioActual = null;
     mensajeError = null;
@@ -439,25 +580,27 @@ class AppViewModel extends ChangeNotifier {
     }
     notifyListeners();
     cargarDatosLocalesInmediatos();
-    if (enLinea && !pausaManualSinSenal) {
+    if (enLinea && _permitirRedOperativa) {
       refrescarDatosDesdeServidorSilencioso();
     }
   }
 
   Future<void> refrescarVistaActual() async {
     await cargarDatosLocalesInmediatos();
-    if (!pausaManualSinSenal) {
+    if (_permitirRedOperativa) {
       await verificarYSincronizarEnSegundoPlano();
     }
   }
 
   Future<String> alternarConectividad() async {
+    if (esModoSoloLocal) {
+      return '📱 Estás en Modo Local (sin cuenta). Usa "☁️ Crear Cuenta / Pasar a la Nube" para respaldar tus datos en internet.';
+    }
     if (!pausaManualSinSenal && enLinea) {
-      // El usuario fuerza modo Sin Señal para trabajar o probar offline
       pausaManualSinSenal = true;
       enLinea = false;
       await cargarDatosLocalesInmediatos();
-      return '🟠 Modo Local / Sin Señal activado: todo cambio se guarda en el teléfono y se subirá al reconectar.';
+      return '🟠 Modo Sin Señal activado: todo cambio se guarda en el teléfono y se subirá al reconectar.';
     } else {
       pausaManualSinSenal = false;
       final ok = await repo.api.verificarSaludServidor();
@@ -469,7 +612,7 @@ class AppViewModel extends ChangeNotifier {
             : '🟢 Conectado en Línea con la Base de Datos Central.';
       } else {
         await cargarDatosLocalesInmediatos();
-        return '📱 Sin conexión al servidor por ahora: trabajando en Modo Local (se sincronizará automáticamente cuando vuelva el internet).';
+        return '📱 Sin conexión al servidor por ahora: trabajando offline (se sincronizará automáticamente cuando vuelva el internet).';
       }
     }
   }
@@ -506,17 +649,20 @@ class AppViewModel extends ChangeNotifier {
     );
     await cargarDatosLocalesInmediatos();
 
-    if (!pausaManualSinSenal && await repo.api.verificarSaludServidor()) {
+    if (_permitirRedOperativa && await repo.api.verificarSaludServidor()) {
       enLinea = true;
       final subidos = await sincronizarColaAhora();
       return '✅ Ordeño de #$numeroAnimal ($litros L) guardado y sincronizado en la Base de Datos ($subidos enviado).';
     }
     enLinea = false;
     notifyListeners();
-    return '📥 Guardado en el teléfono (Cola Local FIFO). Se enviará automáticamente cuando haya internet.';
+    return esModoSoloLocal
+        ? '📥 Guardado localmente en este teléfono.'
+        : '📥 Guardado en el teléfono (Cola Local FIFO). Se enviará automáticamente cuando haya internet.';
   }
 
   Future<int> sincronizarColaAhora() async {
+    if (esModoSoloLocal) return 0;
     cargando = true;
     notifyListeners();
     try {
@@ -534,11 +680,11 @@ class AppViewModel extends ChangeNotifier {
     }
   }
 
-  // --- Operaciones Administrativas (Ahora funcionan TANTO en Local como En Línea) ---
+  // --- Operaciones Administrativas ---
 
   Future<void> cargarDirectorioUsuarios() async {
     await cargarDatosLocalesInmediatos();
-    if (!pausaManualSinSenal && esAdmin) {
+    if (_permitirRedOperativa && esAdmin) {
       final ok = await repo.api.verificarSaludServidor();
       enLinea = ok;
       if (ok) {
@@ -562,7 +708,7 @@ class AppViewModel extends ChangeNotifier {
       identificadorAcceso: identificadorAcceso,
       credencial: pin,
       rol: rol,
-      permitirRed: !pausaManualSinSenal,
+      permitirRed: _permitirRedOperativa,
     );
     enLinea = sincronizadoYa;
     await cargarDatosLocalesInmediatos();
@@ -576,7 +722,7 @@ class AppViewModel extends ChangeNotifier {
     final sincronizadoYa = await repo.cambiarEstadoUsuarioLocalYRemoto(
       idUsuario: idUsuario,
       activo: activo,
-      permitirRed: !pausaManualSinSenal,
+      permitirRed: _permitirRedOperativa,
     );
     enLinea = sincronizadoYa;
     await cargarDatosLocalesInmediatos();
@@ -590,7 +736,7 @@ class AppViewModel extends ChangeNotifier {
     final sincronizadoYa = await repo.cambiarPinUsuarioLocalYRemoto(
       idUsuario: idUsuario,
       nuevoPin: nuevoPin,
-      permitirRed: !pausaManualSinSenal,
+      permitirRed: _permitirRedOperativa,
     );
     enLinea = sincronizadoYa;
     await cargarDatosLocalesInmediatos();
@@ -600,7 +746,7 @@ class AppViewModel extends ChangeNotifier {
   Future<bool> guardarParametrosFinca(ConfiguracionFinca nuevaCfg) async {
     final sincronizadoYa = await repo.guardarParametrosFincaLocalYRemoto(
       nuevaCfg,
-      permitirRed: !pausaManualSinSenal,
+      permitirRed: _permitirRedOperativa,
     );
     enLinea = sincronizadoYa;
     await cargarDatosLocalesInmediatos();
@@ -613,7 +759,7 @@ class AppViewModel extends ChangeNotifier {
   Future<bool> agregarNuevaRaza(String nombreRaza) async {
     final sincronizadoYa = await repo.agregarRazaLocalYRemota(
       nombreRaza,
-      permitirRed: !pausaManualSinSenal,
+      permitirRed: _permitirRedOperativa,
     );
     enLinea = sincronizadoYa;
     await cargarDatosLocalesInmediatos();
@@ -663,7 +809,7 @@ class AppViewModel extends ChangeNotifier {
       numeroMadre: numeroMadre,
       numeroPadre: numeroPadre,
       pesoActualKg: pesoActualKg,
-      permitirRed: !pausaManualSinSenal,
+      permitirRed: _permitirRedOperativa,
     );
     enLinea = sincronizadoYa;
     await cargarDatosLocalesInmediatos();
@@ -676,7 +822,7 @@ class AppViewModel extends ChangeNotifier {
   Future<HojaVidaAnimal> consultarHojaVidaAnimal(AnimalCache animal) {
     return repo.obtenerHojaVidaCompleta(
       animal,
-      permitirRed: !pausaManualSinSenal,
+      permitirRed: _permitirRedOperativa,
     );
   }
 
@@ -695,7 +841,7 @@ class AppViewModel extends ChangeNotifier {
       rendimientoCanalPct: rendimientoCanalPct,
       precioKg: precioKg,
       compradorMatadero: compradorMatadero,
-      permitirRed: !pausaManualSinSenal,
+      permitirRed: _permitirRedOperativa,
     );
     enLinea = sincronizadoYa;
     await cargarDatosLocalesInmediatos();
@@ -727,7 +873,7 @@ class AppViewModel extends ChangeNotifier {
       dosisVia: dosisVia,
       responsableSanitario:
           responsableSanitario ?? usuarioActual?.nombreCompleto,
-      permitirRed: !pausaManualSinSenal,
+      permitirRed: _permitirRedOperativa,
     );
     enLinea = sincronizadoYa;
     await cargarDatosLocalesInmediatos();
@@ -748,7 +894,7 @@ class AppViewModel extends ChangeNotifier {
       jornada: jornada,
       cantidadLitros: cantidadLitros,
       nombreAutor: usuarioActual?.nombreCompleto,
-      permitirRed: !pausaManualSinSenal,
+      permitirRed: _permitirRedOperativa,
     );
     enLinea = sincronizadoYa;
     await cargarDatosLocalesInmediatos();
@@ -767,7 +913,7 @@ class AppViewModel extends ChangeNotifier {
       litrosPorVaca: litrosPorVaca,
       jornada: jornada,
       nombreAutor: usuarioActual?.nombreCompleto,
-      permitirRed: !pausaManualSinSenal,
+      permitirRed: _permitirRedOperativa,
     );
     enLinea = sincronizadoYa;
     await cargarDatosLocalesInmediatos();
@@ -793,7 +939,7 @@ class AppViewModel extends ChangeNotifier {
       litrosVendidos: litrosVendidos,
       precioUnitarioLitro: precioUnitarioLitro,
       compradorDestino: compradorDestino,
-      permitirRed: !pausaManualSinSenal,
+      permitirRed: _permitirRedOperativa,
     );
     enLinea = sincronizadoYa;
     await cargarDatosLocalesInmediatos();
@@ -813,7 +959,7 @@ class AppViewModel extends ChangeNotifier {
       animal: animal,
       nuevoPesoKg: nuevoPesoKg,
       fechaPesajeIso: fechaPesajeIso,
-      permitirRed: !pausaManualSinSenal,
+      permitirRed: _permitirRedOperativa,
     );
     enLinea = sincronizadoYa;
     await cargarDatosLocalesInmediatos();
@@ -847,7 +993,7 @@ class AppViewModel extends ChangeNotifier {
       observaciones: observaciones,
       datosCria: datosCria,
       nombreAutor: usuarioActual?.nombreCompleto,
-      permitirRed: !pausaManualSinSenal,
+      permitirRed: _permitirRedOperativa,
     );
     enLinea = sincronizadoYa;
     await cargarDatosLocalesInmediatos();
@@ -879,7 +1025,7 @@ class AppViewModel extends ChangeNotifier {
       fechaTransaccionIso: fechaTransaccionIso,
       descripcion: descripcion,
       nombreAutor: usuarioActual?.nombreCompleto,
-      permitirRed: !pausaManualSinSenal,
+      permitirRed: _permitirRedOperativa,
     );
     enLinea = sincronizadoYa;
     await cargarDatosLocalesInmediatos();

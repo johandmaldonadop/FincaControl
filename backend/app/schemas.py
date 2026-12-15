@@ -1,10 +1,35 @@
-from typing import Any, Dict, List, Optional
-from pydantic import BaseModel, Field
+from datetime import date, datetime
+from typing import Annotated, Any, Dict, List, Optional
+
+from pydantic import AfterValidator, BaseModel, Field
+
+
+def _validate_iso_date_str(value: str) -> str:
+    clean = value.strip()
+    if len(clean) < 10:
+        raise ValueError("La fecha debe usar formato ISO válido (AAAA-MM-DD o ISO-8601).")
+    try:
+        date.fromisoformat(clean[:10])
+    except ValueError:
+        try:
+            datetime.fromisoformat(clean.replace("Z", "+00:00"))
+        except ValueError as exc:
+            raise ValueError(
+                f"Fecha ISO inválida: '{value}'. Usa formato AAAA-MM-DD o ISO-8601."
+            ) from exc
+    return clean
+
+
+IsoDateStr = Annotated[str, AfterValidator(_validate_iso_date_str)]
 
 
 class LoginRequest(BaseModel):
     identificador_acceso: str
     credencial: str
+
+
+class RefreshTokenRequest(BaseModel):
+    refresh_token: str
 
 
 class CrearUsuarioRequest(BaseModel):
@@ -37,8 +62,8 @@ class ConfiguracionUpdateRequest(BaseModel):
     capacidad_tanque_litros: float = Field(gt=0)
     precio_ref_leche: float = Field(gt=0)
     precio_ref_carne_kg: float = Field(gt=0)
-    dias_gestacion_ref: int = 283
-    dias_alerta_secado: int = 60
+    dias_gestacion_ref: int = Field(default=283, ge=200, le=340)
+    dias_alerta_secado: int = Field(default=60, ge=15, le=120)
 
 
 class BootstrapInicialRequest(BaseModel):
@@ -61,7 +86,7 @@ class CrearAnimalRequest(BaseModel):
     id_animal: Optional[str] = None
     numero_identificador: str
     hierro: Optional[str] = None
-    nombre_alias: str
+    nombre_alias: str = ""
     sexo: str = Field(pattern="^(Hembra|Macho)$")
     id_raza: str
     proposito: str = "Doble Propósito"
@@ -76,7 +101,7 @@ class OrdenoCampoRequest(BaseModel):
     clave_envio_origen: str
     id_animal: Optional[str] = None
     numero_identificador: Optional[str] = None
-    fecha_hora: str
+    fecha_hora: IsoDateStr
     jornada: str = Field(pattern="^(Mañana|Tarde)$")
     cantidad_litros: float = Field(gt=0)
     origen_conectividad: str = "ONLINE_DIRECTO"
@@ -87,7 +112,7 @@ class PesajeCampoRequest(BaseModel):
     clave_envio_origen: str
     id_animal: Optional[str] = None
     numero_identificador: Optional[str] = None
-    fecha_pesaje: str
+    fecha_pesaje: IsoDateStr
     peso_kg: float = Field(gt=0)
     origen_conectividad: str = "ONLINE_DIRECTO"
     fecha_hora_campo: Optional[int] = None
@@ -101,7 +126,7 @@ class SanidadCampoRequest(BaseModel):
     producto_usado: str
     dias_retiro_leche: int = Field(default=0, ge=0)
     dias_retiro_carne: int = Field(default=0, ge=0)
-    fecha_aplicacion: str
+    fecha_aplicacion: IsoDateStr
     dosis_via: Optional[str] = None
     responsable_sanitario: Optional[str] = None
     origen_conectividad: str = "ONLINE_DIRECTO"
@@ -112,7 +137,7 @@ class DatosCriaParto(BaseModel):
     id_animal: Optional[str] = None
     numero_identificador: str
     hierro: Optional[str] = None
-    nombre_alias: str
+    nombre_alias: str = ""
     sexo: str = Field(pattern="^(Hembra|Macho)$")
     id_raza: str
     peso_nacer_kg: float = Field(gt=0)
@@ -125,7 +150,7 @@ class ReproduccionCampoRequest(BaseModel):
     tipo_evento: str
     id_macho: Optional[str] = None
     numero_macho: Optional[str] = None
-    fecha_evento: str
+    fecha_evento: IsoDateStr
     resultado: str
     observaciones: Optional[str] = None
     datos_cria: Optional[DatosCriaParto] = None
@@ -145,7 +170,7 @@ class SincronizarLoteRequest(BaseModel):
 
 
 class VentaLecheRequest(BaseModel):
-    fecha_despacho: str
+    fecha_despacho: IsoDateStr
     litros_vendidos: float = Field(gt=0)
     precio_unitario_litro: float = Field(gt=0)
     comprador_destino: str
@@ -154,7 +179,7 @@ class VentaLecheRequest(BaseModel):
 class VentaCanalRequest(BaseModel):
     id_animal: Optional[str] = None
     numero_identificador: Optional[str] = None
-    fecha_beneficio: str
+    fecha_beneficio: IsoDateStr
     peso_vivo_kg: float = Field(gt=0)
     rendimiento_canal_pct: float = Field(default=53.0, gt=0, le=100)
     precio_kg: float = Field(gt=0)
@@ -165,5 +190,5 @@ class TransaccionFinancieraRequest(BaseModel):
     tipo_movimiento: str = Field(pattern="^(Ingreso|Egreso)$")
     categoria: str
     monto: float = Field(gt=0)
-    fecha_transaccion: str
+    fecha_transaccion: IsoDateStr
     descripcion: str

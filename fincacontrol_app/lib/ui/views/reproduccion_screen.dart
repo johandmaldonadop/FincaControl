@@ -137,11 +137,11 @@ class _ReproduccionScreenState extends State<ReproduccionScreen> {
       final nombreCria = _nombreCriaCtrl.text.trim();
       final peso =
           double.tryParse(_pesoCriaCtrl.text.trim().replaceAll(',', '.')) ?? 0;
-      if (numCria.isEmpty || nombreCria.isEmpty || peso <= 0) {
+      if (numCria.isEmpty || peso <= 0) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text(
-              '⚠️ Completa N° Identificador, Nombre y Peso al nacer (> 0 kg) de la cría.',
+              '⚠️ Completa el N° Identificador y un Peso al nacer válido (> 0 kg) de la cría.',
             ),
           ),
         );
@@ -818,8 +818,8 @@ class _ReproduccionScreenState extends State<ReproduccionScreen> {
                 TextField(
                   controller: _nombreCriaCtrl,
                   decoration: const InputDecoration(
-                    labelText: 'Nombre o Alias de la Cría *',
-                    hintText: 'Ej. Lucerito / Relámpago',
+                    labelText: 'Nombre o Alias de la Cría (Opcional)',
+                    hintText: 'Ej. Lucerito (puedes dejarlo vacío)',
                   ),
                 ),
                 const SizedBox(height: 12),

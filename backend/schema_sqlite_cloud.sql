@@ -1,13 +1,13 @@
 -- ============================================================================
--- FINCACONTROL — ESQUEMA OFICIAL SQLITE CLOUD (14 TABLAS + ÍNDICES + 3 TRIGGERS)
--- Basado en DIAGRAMA_UML_SQLITE_CLOUD.md
+-- FINCACONTROL — ESQUEMA OFICIAL SQLITE CLOUD MULTI-FINCA (14 TABLAS + 3 TRIGGERS)
+-- Aislamiento por id_finca y unicidad global de identificador_acceso
 -- ============================================================================
 
 PRAGMA foreign_keys = ON;
 
--- 1. CONFIGURACION_FINCA (Singleton id_config = 1)
+-- 1. CONFIGURACION_FINCA (Una fila aislada por cada Finca registrada)
 CREATE TABLE IF NOT EXISTS CONFIGURACION_FINCA (
-    id_config INTEGER PRIMARY KEY CHECK (id_config = 1),
+    id_finca TEXT PRIMARY KEY,
     nombre_finca TEXT NOT NULL,
     hierro_oficial TEXT NOT NULL,
     proposito_principal TEXT NOT NULL CHECK (proposito_principal IN ('Doble Propósito', 'Leche', 'Carne')),
@@ -20,9 +20,10 @@ CREATE TABLE IF NOT EXISTS CONFIGURACION_FINCA (
     actualizado_en INTEGER NOT NULL
 );
 
--- 2. USUARIOS (Control de Acceso RBAC y Gestión de Personal - HU-21)
+-- 2. USUARIOS (Unicidad global insensible a mayúsculas en identificador_acceso)
 CREATE TABLE IF NOT EXISTS USUARIOS (
     id_usuario TEXT PRIMARY KEY,
+    id_finca TEXT NOT NULL DEFAULT 'finca-01',
     nombre_completo TEXT NOT NULL,
     cedula_telefono TEXT,
     cargo_finca TEXT NOT NULL,
@@ -35,17 +36,25 @@ CREATE TABLE IF NOT EXISTS USUARIOS (
     creado_en INTEGER NOT NULL
 );
 
--- 3. CATALOGO_RAZAS (Catálogo Maestro Extensible)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_usuarios_login_ci
+    ON USUARIOS(LOWER(identificador_acceso));
+
+CREATE INDEX IF NOT EXISTS idx_usuarios_finca
+    ON USUARIOS(id_finca, activo);
+
+-- 3. CATALOGO_RAZAS (Razas base globales id_finca IS NULL + personalizadas por finca)
 CREATE TABLE IF NOT EXISTS CATALOGO_RAZAS (
     id_raza TEXT PRIMARY KEY,
-    nombre_raza TEXT NOT NULL UNIQUE,
+    id_finca TEXT,
+    nombre_raza TEXT NOT NULL,
     es_personalizada INTEGER NOT NULL DEFAULT 0 CHECK (es_personalizada IN (0, 1)),
     creado_en INTEGER NOT NULL
 );
 
--- 4. ANIMALES (Censo Central del Rebaño)
+-- 4. ANIMALES (Censo Central del Rebaño aislado por id_finca)
 CREATE TABLE IF NOT EXISTS ANIMALES (
     id_animal TEXT PRIMARY KEY,
+    id_finca TEXT NOT NULL DEFAULT 'finca-01',
     numero_identificador TEXT NOT NULL,
     hierro TEXT NOT NULL,
     nombre_alias TEXT NOT NULL,
@@ -71,27 +80,32 @@ CREATE TABLE IF NOT EXISTS ANIMALES (
 );
 
 CREATE UNIQUE INDEX IF NOT EXISTS uq_numero_id_activo
-    ON ANIMALES(numero_identificador)
+    ON ANIMALES(id_finca, numero_identificador)
     WHERE estado_actual = 'Activo';
 
 CREATE INDEX IF NOT EXISTS idx_animales_estado_condicion
-    ON ANIMALES(estado_actual, condicion_fisiologica);
+    ON ANIMALES(id_finca, estado_actual, condicion_fisiologica);
 
 CREATE INDEX IF NOT EXISTS idx_animales_genealogia
     ON ANIMALES(id_madre, id_padre);
 
--- 5. TANQUE_LECHE (Control de Inventario de Leche Comercial)
+-- 5. TANQUE_LECHE (Un tanque comercial independiente por cada id_finca)
 CREATE TABLE IF NOT EXISTS TANQUE_LECHE (
     id_tanque TEXT PRIMARY KEY,
+    id_finca TEXT NOT NULL DEFAULT 'finca-01',
     capacidad_maxima_litros REAL NOT NULL CHECK (capacidad_maxima_litros > 0),
     litros_disponibles REAL NOT NULL DEFAULT 0.0 CHECK (litros_disponibles >= 0),
     temperatura_celsius REAL DEFAULT 4.0,
     ultima_actualizacion INTEGER NOT NULL
 );
 
--- 6. TRANSACCIONES_FINANCIERAS (Caja Operativa de la Finca)
+CREATE INDEX IF NOT EXISTS idx_tanque_finca
+    ON TANQUE_LECHE(id_finca);
+
+-- 6. TRANSACCIONES_FINANCIERAS (Caja Operativa aislada por id_finca)
 CREATE TABLE IF NOT EXISTS TRANSACCIONES_FINANCIERAS (
     id_transaccion TEXT PRIMARY KEY,
+    id_finca TEXT NOT NULL DEFAULT 'finca-01',
     id_usuario TEXT NOT NULL REFERENCES USUARIOS(id_usuario),
     tipo_movimiento TEXT NOT NULL CHECK (tipo_movimiento IN ('Ingreso', 'Egreso')),
     categoria TEXT NOT NULL,
@@ -102,11 +116,12 @@ CREATE TABLE IF NOT EXISTS TRANSACCIONES_FINANCIERAS (
 );
 
 CREATE INDEX IF NOT EXISTS idx_finanzas_fecha_tipo
-    ON TRANSACCIONES_FINANCIERAS(fecha_transaccion DESC, tipo_movimiento);
+    ON TRANSACCIONES_FINANCIERAS(id_finca, fecha_transaccion DESC, tipo_movimiento);
 
 -- 7. REGISTROS_ORDENO (Producción Diaria de Leche)
 CREATE TABLE IF NOT EXISTS REGISTROS_ORDENO (
     id_ordeno TEXT PRIMARY KEY,
+    id_finca TEXT NOT NULL DEFAULT 'finca-01',
     clave_envio_origen TEXT NOT NULL UNIQUE,
     id_animal TEXT NOT NULL REFERENCES ANIMALES(id_animal),
     fecha_hora TEXT NOT NULL,
@@ -119,11 +134,12 @@ CREATE TABLE IF NOT EXISTS REGISTROS_ORDENO (
 );
 
 CREATE INDEX IF NOT EXISTS idx_ordeno_animal_fecha
-    ON REGISTROS_ORDENO(id_animal, fecha_hora DESC);
+    ON REGISTROS_ORDENO(id_finca, id_animal, fecha_hora DESC);
 
 -- 8. VENTAS_LECHE (Despacho Comercial de Leche)
 CREATE TABLE IF NOT EXISTS VENTAS_LECHE (
     id_venta_leche TEXT PRIMARY KEY,
+    id_finca TEXT NOT NULL DEFAULT 'finca-01',
     id_tanque TEXT NOT NULL REFERENCES TANQUE_LECHE(id_tanque),
     id_transaccion TEXT NOT NULL UNIQUE REFERENCES TRANSACCIONES_FINANCIERAS(id_transaccion),
     fecha_despacho TEXT NOT NULL,
@@ -138,6 +154,7 @@ CREATE TABLE IF NOT EXISTS VENTAS_LECHE (
 -- 9. REGISTROS_PESAJE (Control Ponderal y GDP)
 CREATE TABLE IF NOT EXISTS REGISTROS_PESAJE (
     id_pesaje TEXT PRIMARY KEY,
+    id_finca TEXT NOT NULL DEFAULT 'finca-01',
     clave_envio_origen TEXT NOT NULL UNIQUE,
     id_animal TEXT NOT NULL REFERENCES ANIMALES(id_animal),
     fecha_pesaje TEXT NOT NULL,
@@ -151,11 +168,12 @@ CREATE TABLE IF NOT EXISTS REGISTROS_PESAJE (
 );
 
 CREATE INDEX IF NOT EXISTS idx_pesaje_animal_fecha
-    ON REGISTROS_PESAJE(id_animal, fecha_pesaje DESC);
+    ON REGISTROS_PESAJE(id_finca, id_animal, fecha_pesaje DESC);
 
 -- 10. VENTAS_CANAL (Beneficio en Matadero y Liberación de N° Identificador)
 CREATE TABLE IF NOT EXISTS VENTAS_CANAL (
     id_venta_canal TEXT PRIMARY KEY,
+    id_finca TEXT NOT NULL DEFAULT 'finca-01',
     id_animal TEXT NOT NULL UNIQUE REFERENCES ANIMALES(id_animal),
     id_transaccion TEXT NOT NULL UNIQUE REFERENCES TRANSACCIONES_FINANCIERAS(id_transaccion),
     id_numero_liberado TEXT NOT NULL,
@@ -173,6 +191,7 @@ CREATE TABLE IF NOT EXISTS VENTAS_CANAL (
 -- 11. EVENTOS_SANITARIOS (Tratamientos Médicos y Tiempos de Retiro)
 CREATE TABLE IF NOT EXISTS EVENTOS_SANITARIOS (
     id_evento_sanitario TEXT PRIMARY KEY,
+    id_finca TEXT NOT NULL DEFAULT 'finca-01',
     clave_envio_origen TEXT NOT NULL UNIQUE,
     tipo_evento TEXT NOT NULL,
     producto_usado TEXT NOT NULL,
@@ -201,6 +220,7 @@ CREATE INDEX IF NOT EXISTS idx_animal_eventos_sanitarios_animal
 -- 13. EVENTOS_REPRODUCTIVOS (Ciclo Reproductivo y Alta Automática de Crías)
 CREATE TABLE IF NOT EXISTS EVENTOS_REPRODUCTIVOS (
     id_evento_reproductivo TEXT PRIMARY KEY,
+    id_finca TEXT NOT NULL DEFAULT 'finca-01',
     clave_envio_origen TEXT NOT NULL UNIQUE,
     id_hembra TEXT NOT NULL REFERENCES ANIMALES(id_animal),
     tipo_evento TEXT NOT NULL CHECK (
@@ -218,11 +238,12 @@ CREATE TABLE IF NOT EXISTS EVENTOS_REPRODUCTIVOS (
 );
 
 CREATE INDEX IF NOT EXISTS idx_repro_hembra_fecha
-    ON EVENTOS_REPRODUCTIVOS(id_hembra, fecha_evento DESC);
+    ON EVENTOS_REPRODUCTIVOS(id_finca, id_hembra, fecha_evento DESC);
 
 -- 14. HISTORIAL_ACCIONES (Bitácora de Auditoría Inmutable Append-Only)
 CREATE TABLE IF NOT EXISTS HISTORIAL_ACCIONES (
     id_historial TEXT PRIMARY KEY,
+    id_finca TEXT NOT NULL DEFAULT 'finca-01',
     id_usuario TEXT NOT NULL REFERENCES USUARIOS(id_usuario),
     rol_momento TEXT NOT NULL,
     modulo TEXT NOT NULL,
@@ -236,10 +257,10 @@ CREATE TABLE IF NOT EXISTS HISTORIAL_ACCIONES (
 );
 
 CREATE INDEX IF NOT EXISTS idx_historial_fecha
-    ON HISTORIAL_ACCIONES(fecha_hora_servidor DESC);
+    ON HISTORIAL_ACCIONES(id_finca, fecha_hora_servidor DESC);
 
 CREATE INDEX IF NOT EXISTS idx_historial_modulo_rol
-    ON HISTORIAL_ACCIONES(modulo, rol_momento);
+    ON HISTORIAL_ACCIONES(id_finca, modulo, rol_momento);
 
 -- ============================================================================
 -- TRIGGERS NATIVOS EN SQLITE CLOUD

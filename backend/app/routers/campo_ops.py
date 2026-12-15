@@ -2,9 +2,16 @@ import uuid
 from datetime import date, datetime, timedelta
 from typing import Dict
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 
-from ..database import fetch_all, fetch_one, get_connection, now_ms, registrar_auditoria
+from ..database import (
+    fetch_all,
+    fetch_one,
+    is_unique_violation,
+    now_ms,
+    registrar_auditoria,
+    transaction,
+)
 from ..schemas import (
     OrdenoCampoRequest,
     PesajeCampoRequest,
@@ -14,43 +21,67 @@ from ..schemas import (
 )
 from ..security import get_current_user
 
-router = APIRouter(prefix="/api/v1/campo", tags=["Operaciones de Campo (Online + Cola Offline FIFO)"])
+router = APIRouter(
+    prefix="/api/v1/campo",
+    tags=["Operaciones de Campo (Multi-Finca + Cola Offline FIFO)"],
+)
 
 
-def _resolver_animal(id_animal: str = None, numero_id: str = None) -> Dict:
+def _tanque_id_for_finca(id_finca: str) -> str:
+    return "tanque-01" if id_finca == "finca-01" else f"tanque-{id_finca}"
+
+
+def _parse_iso_date(val: str) -> date:
+    clean = val.strip()
+    if "T" in clean:
+        return datetime.fromisoformat(clean.replace("Z", "+00:00")).date()
+    return date.fromisoformat(clean[:10])
+
+
+def _resolver_animal(
+    id_animal: str = None,
+    numero_id: str = None,
+    id_finca: str = "finca-01",
+    conn=None,
+) -> Dict:
+    getter = conn.fetch_one if conn is not None else fetch_one
     if id_animal:
-        a = fetch_one("SELECT * FROM ANIMALES WHERE id_animal = ?", (id_animal,))
+        a = getter(
+            "SELECT * FROM ANIMALES WHERE id_animal = ? AND id_finca = ?",
+            (id_animal, id_finca),
+        )
         if a:
             return a
     if numero_id:
         clean = numero_id.strip().lstrip("#")
-        a = fetch_one(
-            "SELECT * FROM ANIMALES WHERE numero_identificador = ? AND estado_actual = 'Activo'",
-            (clean,),
+        a = getter(
+            "SELECT * FROM ANIMALES WHERE id_finca = ? AND numero_identificador = ? AND estado_actual = 'Activo'",
+            (id_finca, clean),
         )
         if a:
             return a
     raise HTTPException(
         status_code=404,
-        detail=f"No se encontró animal activo ({id_animal or numero_id}).",
+        detail=f"No se encontró animal activo ({id_animal or numero_id}) en tu finca.",
     )
 
 
-def _parse_iso_date(val: str) -> date:
-    return date.fromisoformat(val[:10])
-
-
 @router.get("/ordenos")
-def listar_ordenos(limit: int = 50, user=Depends(get_current_user)):
+def listar_ordenos(
+    limit: int = Query(default=50, ge=1, le=200),
+    user=Depends(get_current_user),
+):
+    id_finca = user.get("id_finca") or "finca-01"
     rows = fetch_all(
         """
         SELECT ro.*, a.numero_identificador, a.nombre_alias, u.nombre_completo AS nombre_usuario
         FROM REGISTROS_ORDENO ro
         JOIN ANIMALES a ON a.id_animal = ro.id_animal
         JOIN USUARIOS u ON u.id_usuario = ro.id_usuario
+        WHERE ro.id_finca = ?
         ORDER BY ro.creado_en DESC LIMIT ?
         """,
-        (limit,),
+        (id_finca, limit),
     )
     for r in rows:
         r["es_descarte"] = bool(r["es_descarte"])
@@ -59,31 +90,9 @@ def listar_ordenos(limit: int = 50, user=Depends(get_current_user)):
 
 @router.post("/ordenos", status_code=status.HTTP_201_CREATED)
 def registrar_ordeno(body: OrdenoCampoRequest, user=Depends(get_current_user)):
-    # Idempotencia por clave_envio_origen
-    previo = fetch_one(
-        "SELECT * FROM REGISTROS_ORDENO WHERE clave_envio_origen = ?",
-        (body.clave_envio_origen,),
-    )
-    if previo:
-        return {"idempotente": True, "mensaje": "Ordeño ya procesado previamente.", "ordeno": previo}
-
-    animal = _resolver_animal(body.id_animal, body.numero_identificador)
+    id_finca = user.get("id_finca") or "finca-01"
+    tanque_finca = _tanque_id_for_finca(id_finca)
     fecha_ord = _parse_iso_date(body.fecha_hora).isoformat()
-
-    # Verificar si tiene retiro sanitario de leche vigente en esa fecha
-    retiro = fetch_one(
-        """
-        SELECT MAX(es.fecha_fin_retiro_leche) AS max_fin
-        FROM ANIMAL_EVENTOS_SANITARIOS aes
-        JOIN EVENTOS_SANITARIOS es ON es.id_evento_sanitario = aes.id_evento_sanitario
-        WHERE aes.id_animal = ? AND aes.retiro_vigente = 1
-        """,
-        (animal["id_animal"],),
-    )
-    en_retiro = bool(retiro and retiro["max_fin"] and retiro["max_fin"] >= fecha_ord)
-    es_descarte = 1 if en_retiro else 0
-    id_tanque = None if en_retiro else "tanque-01"
-
     id_ordeno = f"ord-{uuid.uuid4()}"
     ts = now_ms()
     origen = (
@@ -92,49 +101,84 @@ def registrar_ordeno(body: OrdenoCampoRequest, user=Depends(get_current_user)):
         else "ONLINE_DIRECTO"
     )
 
-    conn = get_connection()
     try:
-        conn.execute(
-            """
-            INSERT INTO REGISTROS_ORDENO (
-                id_ordeno, clave_envio_origen, id_animal, fecha_hora, jornada,
-                cantidad_litros, es_descarte, id_tanque, id_usuario, creado_en
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                id_ordeno,
-                body.clave_envio_origen,
-                animal["id_animal"],
-                body.fecha_hora,
-                body.jornada,
-                body.cantidad_litros,
-                es_descarte,
-                id_tanque,
-                user["id_usuario"],
-                ts,
-            ),
-        )
-        registrar_auditoria(
-            conn,
-            id_usuario=user["id_usuario"],
-            rol_momento=user["rol"],
-            modulo="Ordeño",
-            tipo_accion="Descarte por Retiro Sanitario" if en_retiro else "Registro de Ordeño Diario",
-            entidad_afectada="REGISTROS_ORDENO",
-            id_entidad_afectada=id_ordeno,
-            datos={
-                "numero_identificador": animal["numero_identificador"],
-                "jornada": body.jornada,
-                "cantidad_litros": body.cantidad_litros,
-                "es_descarte": bool(es_descarte),
-            },
-            origen_conectividad=origen,
-            fecha_hora_campo=body.fecha_hora_campo,
-        )
-    finally:
-        conn.close()
+        with transaction() as conn:
+            previo = conn.fetch_one(
+                "SELECT * FROM REGISTROS_ORDENO WHERE clave_envio_origen = ?",
+                (body.clave_envio_origen,),
+            )
+            if previo:
+                return {"idempotente": True, "mensaje": "Ordeño ya procesado previamente.", "ordeno": previo}
 
-    tanque = fetch_one("SELECT litros_disponibles FROM TANQUE_LECHE WHERE id_tanque = 'tanque-01'")
+            animal = _resolver_animal(body.id_animal, body.numero_identificador, id_finca=id_finca, conn=conn)
+            retiro = conn.fetch_one(
+                """
+                SELECT MAX(es.fecha_fin_retiro_leche) AS max_fin
+                FROM ANIMAL_EVENTOS_SANITARIOS aes
+                JOIN EVENTOS_SANITARIOS es ON es.id_evento_sanitario = aes.id_evento_sanitario
+                WHERE aes.id_animal = ? AND aes.retiro_vigente = 1
+                """,
+                (animal["id_animal"],),
+            )
+            en_retiro = bool(retiro and retiro["max_fin"] and retiro["max_fin"] >= fecha_ord)
+            es_descarte = 1 if en_retiro else 0
+            id_tanque = None if en_retiro else tanque_finca
+
+            conn.execute(
+                """
+                INSERT INTO REGISTROS_ORDENO (
+                    id_ordeno, id_finca, clave_envio_origen, id_animal, fecha_hora, jornada,
+                    cantidad_litros, es_descarte, id_tanque, id_usuario, creado_en
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    id_ordeno,
+                    id_finca,
+                    body.clave_envio_origen,
+                    animal["id_animal"],
+                    body.fecha_hora,
+                    body.jornada,
+                    body.cantidad_litros,
+                    es_descarte,
+                    id_tanque,
+                    user["id_usuario"],
+                    ts,
+                ),
+            )
+            registrar_auditoria(
+                conn,
+                id_usuario=user["id_usuario"],
+                rol_momento=user["rol"],
+                modulo="Ordeño",
+                tipo_accion="Descarte por Retiro Sanitario" if en_retiro else "Registro de Ordeño Diario",
+                entidad_afectada="REGISTROS_ORDENO",
+                id_entidad_afectada=id_ordeno,
+                datos={
+                    "numero_identificador": animal["numero_identificador"],
+                    "jornada": body.jornada,
+                    "cantidad_litros": body.cantidad_litros,
+                    "es_descarte": bool(es_descarte),
+                },
+                id_finca=id_finca,
+                origen_conectividad=origen,
+                fecha_hora_campo=body.fecha_hora_campo,
+            )
+            tanque = conn.fetch_one(
+                "SELECT litros_disponibles FROM TANQUE_LECHE WHERE id_tanque = ?",
+                (tanque_finca,),
+            )
+    except HTTPException:
+        raise
+    except Exception as exc:
+        if is_unique_violation(exc):
+            previo = fetch_one(
+                "SELECT * FROM REGISTROS_ORDENO WHERE clave_envio_origen = ?",
+                (body.clave_envio_origen,),
+            )
+            if previo:
+                return {"idempotente": True, "mensaje": "Ordeño ya procesado previamente.", "ordeno": previo}
+        raise
+
     return {
         "id_ordeno": id_ordeno,
         "es_descarte": bool(es_descarte),
@@ -148,7 +192,11 @@ def registrar_ordeno(body: OrdenoCampoRequest, user=Depends(get_current_user)):
 
 
 @router.get("/pesajes")
-def listar_pesajes(limit: int = 50, user=Depends(get_current_user)):
+def listar_pesajes(
+    limit: int = Query(default=50, ge=1, le=200),
+    user=Depends(get_current_user),
+):
+    id_finca = user.get("id_finca") or "finca-01"
     rows = fetch_all(
         """
         SELECT rp.*, a.numero_identificador, a.nombre_alias, a.condicion_fisiologica,
@@ -156,47 +204,17 @@ def listar_pesajes(limit: int = 50, user=Depends(get_current_user)):
         FROM REGISTROS_PESAJE rp
         JOIN ANIMALES a ON a.id_animal = rp.id_animal
         JOIN USUARIOS u ON u.id_usuario = rp.id_usuario
+        WHERE rp.id_finca = ?
         ORDER BY rp.creado_en DESC LIMIT ?
         """,
-        (limit,),
+        (id_finca, limit),
     )
     return {"total": len(rows), "pesajes": rows}
 
 
 @router.post("/pesajes", status_code=status.HTTP_201_CREATED)
 def registrar_pesaje(body: PesajeCampoRequest, user=Depends(get_current_user)):
-    previo_idem = fetch_one(
-        "SELECT * FROM REGISTROS_PESAJE WHERE clave_envio_origen = ?",
-        (body.clave_envio_origen,),
-    )
-    if previo_idem:
-        return {"idempotente": True, "pesaje": previo_idem}
-
-    animal = _resolver_animal(body.id_animal, body.numero_identificador)
-    ultimo_pesaje = fetch_one(
-        "SELECT peso_kg, fecha_pesaje FROM REGISTROS_PESAJE WHERE id_animal = ? ORDER BY fecha_pesaje DESC, creado_en DESC LIMIT 1",
-        (animal["id_animal"],),
-    )
-
-    peso_previo = float(ultimo_pesaje["peso_kg"]) if ultimo_pesaje else float(animal["peso_actual_kg"])
-    if ultimo_pesaje:
-        d_prev = _parse_iso_date(ultimo_pesaje["fecha_pesaje"])
-        d_curr = _parse_iso_date(body.fecha_pesaje)
-        dias = max(1, (d_curr - d_prev).days)
-    else:
-        dias = 30
-
-    gdp = round((body.peso_kg - peso_previo) / dias, 3)
-    if not ultimo_pesaje and abs(body.peso_kg - peso_previo) < 0.01:
-        desempeno = "Inicial"
-        gdp = 0.0
-    elif gdp >= 0.60:
-        desempeno = "Excelente"
-    elif gdp >= 0.30:
-        desempeno = "Normal"
-    else:
-        desempeno = "Estancado"
-
+    id_finca = user.get("id_finca") or "finca-01"
     id_pesaje = f"pes-{uuid.uuid4()}"
     ts = now_ms()
     origen = (
@@ -205,53 +223,96 @@ def registrar_pesaje(body: PesajeCampoRequest, user=Depends(get_current_user)):
         else "ONLINE_DIRECTO"
     )
 
-    conn = get_connection()
     try:
-        conn.execute(
-            """
-            INSERT INTO REGISTROS_PESAJE (
-                id_pesaje, clave_envio_origen, id_animal, fecha_pesaje,
-                peso_kg, peso_previo_kg, dias_transcurridos, gdp_kg_dia,
-                desempeno, id_usuario, creado_en
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                id_pesaje,
-                body.clave_envio_origen,
-                animal["id_animal"],
-                body.fecha_pesaje[:10],
-                body.peso_kg,
-                peso_previo,
-                dias,
-                gdp,
-                desempeno,
-                user["id_usuario"],
-                ts,
-            ),
-        )
-        conn.execute(
-            "UPDATE ANIMALES SET peso_actual_kg = ?, actualizado_en = ? WHERE id_animal = ?",
-            (body.peso_kg, ts, animal["id_animal"]),
-        )
-        registrar_auditoria(
-            conn,
-            id_usuario=user["id_usuario"],
-            rol_momento=user["rol"],
-            modulo="Pesaje",
-            tipo_accion="Pesaje en Manga (GDP)",
-            entidad_afectada="REGISTROS_PESAJE",
-            id_entidad_afectada=id_pesaje,
-            datos={
-                "numero_identificador": animal["numero_identificador"],
-                "peso_kg": body.peso_kg,
-                "gdp_kg_dia": gdp,
-                "desempeno": desempeno,
-            },
-            origen_conectividad=origen,
-            fecha_hora_campo=body.fecha_hora_campo,
-        )
-    finally:
-        conn.close()
+        with transaction() as conn:
+            previo_idem = conn.fetch_one(
+                "SELECT * FROM REGISTROS_PESAJE WHERE clave_envio_origen = ?",
+                (body.clave_envio_origen,),
+            )
+            if previo_idem:
+                return {"idempotente": True, "pesaje": previo_idem}
+
+            animal = _resolver_animal(body.id_animal, body.numero_identificador, id_finca=id_finca, conn=conn)
+            ultimo_pesaje = conn.fetch_one(
+                "SELECT peso_kg, fecha_pesaje FROM REGISTROS_PESAJE WHERE id_animal = ? AND id_finca = ? ORDER BY fecha_pesaje DESC, creado_en DESC LIMIT 1",
+                (animal["id_animal"], id_finca),
+            )
+
+            peso_previo = float(ultimo_pesaje["peso_kg"]) if ultimo_pesaje else float(animal["peso_actual_kg"])
+            if ultimo_pesaje:
+                d_prev = _parse_iso_date(ultimo_pesaje["fecha_pesaje"])
+                d_curr = _parse_iso_date(body.fecha_pesaje)
+                dias = max(1, (d_curr - d_prev).days)
+            else:
+                dias = 30
+
+            gdp = round((body.peso_kg - peso_previo) / dias, 3)
+            if not ultimo_pesaje and abs(body.peso_kg - peso_previo) < 0.01:
+                desempeno = "Inicial"
+                gdp = 0.0
+            elif gdp >= 0.60:
+                desempeno = "Excelente"
+            elif gdp >= 0.30:
+                desempeno = "Normal"
+            else:
+                desempeno = "Estancado"
+
+            conn.execute(
+                """
+                INSERT INTO REGISTROS_PESAJE (
+                    id_pesaje, id_finca, clave_envio_origen, id_animal, fecha_pesaje,
+                    peso_kg, peso_previo_kg, dias_transcurridos, gdp_kg_dia,
+                    desempeno, id_usuario, creado_en
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    id_pesaje,
+                    id_finca,
+                    body.clave_envio_origen,
+                    animal["id_animal"],
+                    body.fecha_pesaje[:10],
+                    body.peso_kg,
+                    peso_previo,
+                    dias,
+                    gdp,
+                    desempeno,
+                    user["id_usuario"],
+                    ts,
+                ),
+            )
+            conn.execute(
+                "UPDATE ANIMALES SET peso_actual_kg = ?, actualizado_en = ? WHERE id_animal = ? AND id_finca = ?",
+                (body.peso_kg, ts, animal["id_animal"], id_finca),
+            )
+            registrar_auditoria(
+                conn,
+                id_usuario=user["id_usuario"],
+                rol_momento=user["rol"],
+                modulo="Pesaje",
+                tipo_accion="Pesaje en Manga (GDP)",
+                entidad_afectada="REGISTROS_PESAJE",
+                id_entidad_afectada=id_pesaje,
+                datos={
+                    "numero_identificador": animal["numero_identificador"],
+                    "peso_kg": body.peso_kg,
+                    "gdp_kg_dia": gdp,
+                    "desempeno": desempeno,
+                },
+                id_finca=id_finca,
+                origen_conectividad=origen,
+                fecha_hora_campo=body.fecha_hora_campo,
+            )
+    except HTTPException:
+        raise
+    except Exception as exc:
+        if is_unique_violation(exc):
+            previo_idem = fetch_one(
+                "SELECT * FROM REGISTROS_PESAJE WHERE clave_envio_origen = ?",
+                (body.clave_envio_origen,),
+            )
+            if previo_idem:
+                return {"idempotente": True, "pesaje": previo_idem}
+        raise
 
     return {
         "id_pesaje": id_pesaje,
@@ -264,7 +325,11 @@ def registrar_pesaje(body: PesajeCampoRequest, user=Depends(get_current_user)):
 
 
 @router.get("/sanidad")
-def listar_eventos_sanitarios(limit: int = 50, user=Depends(get_current_user)):
+def listar_eventos_sanitarios(
+    limit: int = Query(default=50, ge=1, le=200),
+    user=Depends(get_current_user),
+):
+    id_finca = user.get("id_finca") or "finca-01"
     rows = fetch_all(
         """
         SELECT es.*, aes.id_animal, aes.retiro_vigente,
@@ -273,31 +338,17 @@ def listar_eventos_sanitarios(limit: int = 50, user=Depends(get_current_user)):
         JOIN EVENTOS_SANITARIOS es ON es.id_evento_sanitario = aes.id_evento_sanitario
         JOIN ANIMALES a ON a.id_animal = aes.id_animal
         JOIN USUARIOS u ON u.id_usuario = es.id_usuario
+        WHERE es.id_finca = ?
         ORDER BY es.creado_en DESC LIMIT ?
         """,
-        (limit,),
+        (id_finca, limit),
     )
     return {"total": len(rows), "eventos_sanitarios": rows}
 
 
 @router.post("/sanidad", status_code=status.HTTP_201_CREATED)
 def registrar_evento_sanitario(body: SanidadCampoRequest, user=Depends(get_current_user)):
-    previo = fetch_one(
-        "SELECT * FROM EVENTOS_SANITARIOS WHERE clave_envio_origen = ?",
-        (body.clave_envio_origen,),
-    )
-    if previo:
-        return {"idempotente": True, "evento_sanitario": previo}
-
-    animales_obj = []
-    if body.ids_animales:
-        for aid in body.ids_animales:
-            animales_obj.append(_resolver_animal(aid, aid))
-    elif body.numero_identificador:
-        animales_obj.append(_resolver_animal(None, body.numero_identificador))
-    else:
-        raise HTTPException(status_code=400, detail="Debes indicar al menos un animal tratado.")
-
+    id_finca = user.get("id_finca") or "finca-01"
     f_ap = _parse_iso_date(body.fecha_aplicacion)
     f_fin_leche = (f_ap + timedelta(days=body.dias_retiro_leche)).isoformat()
     f_fin_carne = (f_ap + timedelta(days=body.dias_retiro_carne)).isoformat()
@@ -311,60 +362,87 @@ def registrar_evento_sanitario(body: SanidadCampoRequest, user=Depends(get_curre
         else "ONLINE_DIRECTO"
     )
 
-    conn = get_connection()
     try:
-        conn.execute(
-            """
-            INSERT INTO EVENTOS_SANITARIOS (
-                id_evento_sanitario, clave_envio_origen, tipo_evento, producto_usado,
-                dias_retiro_leche, dias_retiro_carne, fecha_aplicacion,
-                fecha_fin_retiro_leche, fecha_fin_retiro_carne,
-                dosis_via, responsable_sanitario, id_usuario, creado_en
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                id_ev,
-                body.clave_envio_origen,
-                body.tipo_evento,
-                body.producto_usado.strip(),
-                body.dias_retiro_leche,
-                body.dias_retiro_carne,
-                f_ap.isoformat(),
-                f_fin_leche,
-                f_fin_carne,
-                body.dosis_via,
-                body.responsable_sanitario or user["nombre_completo"],
-                user["id_usuario"],
-                ts,
-            ),
-        )
-        for a in animales_obj:
+        with transaction() as conn:
+            previo = conn.fetch_one(
+                "SELECT * FROM EVENTOS_SANITARIOS WHERE clave_envio_origen = ?",
+                (body.clave_envio_origen,),
+            )
+            if previo:
+                return {"idempotente": True, "evento_sanitario": previo}
+
+            animales_obj = []
+            if body.ids_animales:
+                for aid in body.ids_animales:
+                    animales_obj.append(_resolver_animal(aid, aid, id_finca=id_finca, conn=conn))
+            elif body.numero_identificador:
+                animales_obj.append(_resolver_animal(None, body.numero_identificador, id_finca=id_finca, conn=conn))
+            else:
+                raise HTTPException(status_code=400, detail="Debes indicar al menos un animal tratado.")
+
             conn.execute(
                 """
-                INSERT INTO ANIMAL_EVENTOS_SANITARIOS (id, id_animal, id_evento_sanitario, retiro_vigente)
-                VALUES (?, ?, ?, ?)
+                INSERT INTO EVENTOS_SANITARIOS (
+                    id_evento_sanitario, id_finca, clave_envio_origen, tipo_evento, producto_usado,
+                    dias_retiro_leche, dias_retiro_carne, fecha_aplicacion,
+                    fecha_fin_retiro_leche, fecha_fin_retiro_carne,
+                    dosis_via, responsable_sanitario, id_usuario, creado_en
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
-                (f"aes-{uuid.uuid4()}", a["id_animal"], id_ev, tiene_retiro),
+                (
+                    id_ev,
+                    id_finca,
+                    body.clave_envio_origen,
+                    body.tipo_evento,
+                    body.producto_usado.strip(),
+                    body.dias_retiro_leche,
+                    body.dias_retiro_carne,
+                    f_ap.isoformat(),
+                    f_fin_leche,
+                    f_fin_carne,
+                    body.dosis_via,
+                    body.responsable_sanitario or user["nombre_completo"],
+                    user["id_usuario"],
+                    ts,
+                ),
             )
-        registrar_auditoria(
-            conn,
-            id_usuario=user["id_usuario"],
-            rol_momento=user["rol"],
-            modulo="Sanidad",
-            tipo_accion="Tratamiento con Retiro Activo" if tiene_retiro else "Evento Sanitario",
-            entidad_afectada="EVENTOS_SANITARIOS",
-            id_entidad_afectada=id_ev,
-            datos={
-                "animales": [a["numero_identificador"] for a in animales_obj],
-                "producto_usado": body.producto_usado.strip(),
-                "fecha_fin_retiro_leche": f_fin_leche,
-                "fecha_fin_retiro_carne": f_fin_carne,
-            },
-            origen_conectividad=origen,
-            fecha_hora_campo=body.fecha_hora_campo,
-        )
-    finally:
-        conn.close()
+            for a in animales_obj:
+                conn.execute(
+                    """
+                    INSERT INTO ANIMAL_EVENTOS_SANITARIOS (id, id_animal, id_evento_sanitario, retiro_vigente)
+                    VALUES (?, ?, ?, ?)
+                    """,
+                    (f"aes-{uuid.uuid4()}", a["id_animal"], id_ev, tiene_retiro),
+                )
+            registrar_auditoria(
+                conn,
+                id_usuario=user["id_usuario"],
+                rol_momento=user["rol"],
+                modulo="Sanidad",
+                tipo_accion="Tratamiento con Retiro Activo" if tiene_retiro else "Evento Sanitario",
+                entidad_afectada="EVENTOS_SANITARIOS",
+                id_entidad_afectada=id_ev,
+                datos={
+                    "animales": [a["numero_identificador"] for a in animales_obj],
+                    "producto_usado": body.producto_usado.strip(),
+                    "fecha_fin_retiro_leche": f_fin_leche,
+                    "fecha_fin_retiro_carne": f_fin_carne,
+                },
+                id_finca=id_finca,
+                origen_conectividad=origen,
+                fecha_hora_campo=body.fecha_hora_campo,
+            )
+    except HTTPException:
+        raise
+    except Exception as exc:
+        if is_unique_violation(exc):
+            previo = fetch_one(
+                "SELECT * FROM EVENTOS_SANITARIOS WHERE clave_envio_origen = ?",
+                (body.clave_envio_origen,),
+            )
+            if previo:
+                return {"idempotente": True, "evento_sanitario": previo}
+        raise
 
     return {
         "id_evento_sanitario": id_ev,
@@ -375,7 +453,11 @@ def registrar_evento_sanitario(body: SanidadCampoRequest, user=Depends(get_curre
 
 
 @router.get("/reproduccion")
-def listar_eventos_reproductivos(limit: int = 50, user=Depends(get_current_user)):
+def listar_eventos_reproductivos(
+    limit: int = Query(default=50, ge=1, le=200),
+    user=Depends(get_current_user),
+):
+    id_finca = user.get("id_finca") or "finca-01"
     rows = fetch_all(
         """
         SELECT er.*, h.numero_identificador AS numero_hembra, h.nombre_alias AS nombre_hembra,
@@ -386,46 +468,19 @@ def listar_eventos_reproductivos(limit: int = 50, user=Depends(get_current_user)
         LEFT JOIN ANIMALES m ON m.id_animal = er.id_macho
         LEFT JOIN ANIMALES c ON c.id_animal = er.id_cria_generada
         JOIN USUARIOS u ON u.id_usuario = er.id_usuario
+        WHERE er.id_finca = ?
         ORDER BY er.creado_en DESC LIMIT ?
         """,
-        (limit,),
+        (id_finca, limit),
     )
     return {"total": len(rows), "eventos_reproductivos": rows}
 
 
 @router.post("/reproduccion", status_code=status.HTTP_201_CREATED)
 def registrar_evento_reproductivo(body: ReproduccionCampoRequest, user=Depends(get_current_user)):
-    previo = fetch_one(
-        "SELECT * FROM EVENTOS_REPRODUCTIVOS WHERE clave_envio_origen = ?",
-        (body.clave_envio_origen,),
-    )
-    if previo:
-        return {"idempotente": True, "evento_reproductivo": previo}
-
-    hembra = _resolver_animal(body.id_hembra, body.numero_hembra)
-    if hembra["sexo"] != "Hembra":
-        raise HTTPException(status_code=400, detail="Solo las hembras pueden registrar eventos reproductivos.")
-
-    cfg = fetch_one("SELECT * FROM CONFIGURACION_FINCA WHERE id_config = 1")
-    dias_gest = int(cfg["dias_gestacion_ref"]) if cfg else 283
-    dias_sec = int(cfg["dias_alerta_secado"]) if cfg else 60
-
+    id_finca = user.get("id_finca") or "finca-01"
     f_ev = _parse_iso_date(body.fecha_evento)
-    f_parto_est = None
-    f_secado_est = None
-
-    id_macho = None
-    if body.id_macho or body.numero_macho:
-        try:
-            macho_obj = _resolver_animal(body.id_macho, body.numero_macho)
-            id_macho = macho_obj["id_animal"]
-        except HTTPException:
-            id_macho = None
-
-    nueva_condicion_madre = hembra["condicion_fisiologica"]
-    nueva_prenada_madre = int(hembra["esta_prenada"])
-    id_cria_generada = None
-    num_cria = None
+    id_repro = f"rep-{uuid.uuid4()}"
     ts = now_ms()
     origen = (
         "OFFLINE_SINCRONIZADO"
@@ -433,131 +488,182 @@ def registrar_evento_reproductivo(body: ReproduccionCampoRequest, user=Depends(g
         else "ONLINE_DIRECTO"
     )
 
-    if body.tipo_evento in {"Inseminación / Monta", "Diagnóstico Preñez"}:
-        if "vacía" in body.resultado.lower() or "negativ" in body.resultado.lower():
-            nueva_prenada_madre = 0
-        else:
-            nueva_prenada_madre = 1
-            f_p = f_ev + timedelta(days=dias_gest)
-            f_parto_est = f_p.isoformat()
-            f_secado_est = (f_p - timedelta(days=dias_sec)).isoformat()
-    elif body.tipo_evento == "Secado":
-        nueva_condicion_madre = "Vaca seca"
-        nueva_prenada_madre = 1
-    elif body.tipo_evento == "Aborto":
-        nueva_prenada_madre = 0
-    elif body.tipo_evento == "Parto":
-        if not body.datos_cria:
-            raise HTTPException(
-                status_code=400,
-                detail="Al registrar un Parto debes enviar 'datos_cria' para dar de alta al becerro/a.",
-            )
-        num_cria = body.datos_cria.numero_identificador.strip().lstrip("#")
-        dup = fetch_one(
-            "SELECT id_animal FROM ANIMALES WHERE numero_identificador = ? AND estado_actual = 'Activo'",
-            (num_cria,),
-        )
-        if dup:
-            if origen == "OFFLINE_SINCRONIZADO":
-                num_cria = f"{num_cria}-PEND-{uuid.uuid4().hex[:3].upper()}"
-            else:
-                raise HTTPException(
-                    status_code=409,
-                    detail=f"El N° Identificador #{num_cria} de la cría ya existe en el censo activo.",
-                )
-        candidato_id = (body.datos_cria.id_animal or "").strip()
-        if candidato_id and not fetch_one("SELECT id_animal FROM ANIMALES WHERE id_animal = ?", (candidato_id,)):
-            id_cria_generada = candidato_id
-        else:
-            id_cria_generada = f"ani-{uuid.uuid4()}"
-        nueva_condicion_madre = "Vaca parida"
-        nueva_prenada_madre = 0
-
-    id_repro = f"rep-{uuid.uuid4()}"
-    conn = get_connection()
     try:
-        if id_cria_generada and body.datos_cria and num_cria:
-            hierro_cria = (body.datos_cria.hierro or "").strip() or (
-                cfg["hierro_oficial"] if cfg else hembra["hierro"]
+        with transaction() as conn:
+            previo = conn.fetch_one(
+                "SELECT * FROM EVENTOS_REPRODUCTIVOS WHERE clave_envio_origen = ?",
+                (body.clave_envio_origen,),
             )
-            cond_cria = "Becerro" if body.datos_cria.sexo == "Macho" else "Becerra"
-            raza_row = fetch_one(
-                "SELECT id_raza FROM CATALOGO_RAZAS WHERE id_raza = ? OR LOWER(nombre_raza) = LOWER(?)",
-                (body.datos_cria.id_raza, body.datos_cria.id_raza),
-            )
-            id_raza_final = raza_row["id_raza"] if raza_row else hembra["id_raza"]
+            if previo:
+                return {"idempotente": True, "evento_reproductivo": previo}
+
+            hembra = _resolver_animal(body.id_hembra, body.numero_hembra, id_finca=id_finca, conn=conn)
+            if hembra["sexo"] != "Hembra":
+                raise HTTPException(
+                    status_code=400,
+                    detail="Solo las hembras pueden registrar eventos reproductivos.",
+                )
+
+            cfg = conn.fetch_one("SELECT * FROM CONFIGURACION_FINCA WHERE id_finca = ?", (id_finca,))
+            dias_gest = int(cfg["dias_gestacion_ref"]) if cfg else 283
+            dias_sec = int(cfg["dias_alerta_secado"]) if cfg else 60
+
+            f_parto_est = None
+            f_secado_est = None
+
+            id_macho = None
+            if body.id_macho or body.numero_macho:
+                try:
+                    macho_obj = _resolver_animal(body.id_macho, body.numero_macho, id_finca=id_finca, conn=conn)
+                    id_macho = macho_obj["id_animal"]
+                except HTTPException:
+                    id_macho = None
+
+            nueva_condicion_madre = hembra["condicion_fisiologica"]
+            nueva_prenada_madre = int(hembra["esta_prenada"])
+            id_cria_generada = None
+            num_cria = None
+
+            if body.tipo_evento in {"Inseminación / Monta", "Diagnóstico Preñez"}:
+                if "vacía" in body.resultado.lower() or "negativ" in body.resultado.lower():
+                    nueva_prenada_madre = 0
+                else:
+                    nueva_prenada_madre = 1
+                    f_p = f_ev + timedelta(days=dias_gest)
+                    f_parto_est = f_p.isoformat()
+                    f_secado_est = (f_p - timedelta(days=dias_sec)).isoformat()
+            elif body.tipo_evento == "Secado":
+                nueva_condicion_madre = "Vaca seca"
+                nueva_prenada_madre = 1
+            elif body.tipo_evento == "Aborto":
+                nueva_prenada_madre = 0
+            elif body.tipo_evento == "Parto":
+                if not body.datos_cria:
+                    raise HTTPException(
+                        status_code=400,
+                        detail="Al registrar un Parto debes enviar 'datos_cria' para dar de alta al becerro/a.",
+                    )
+                num_cria = body.datos_cria.numero_identificador.strip().lstrip("#")
+                dup = conn.fetch_one(
+                    "SELECT id_animal FROM ANIMALES WHERE id_finca = ? AND numero_identificador = ? AND estado_actual = 'Activo'",
+                    (id_finca, num_cria),
+                )
+                if dup:
+                    if origen == "OFFLINE_SINCRONIZADO":
+                        num_cria = f"{num_cria}-PEND-{uuid.uuid4().hex[:3].upper()}"
+                    else:
+                        raise HTTPException(
+                            status_code=409,
+                            detail=f"El N° Identificador #{num_cria} de la cría ya existe en el censo activo de tu finca.",
+                        )
+                candidato_id = (body.datos_cria.id_animal or "").strip()
+                if candidato_id and not conn.fetch_one(
+                    "SELECT id_animal FROM ANIMALES WHERE id_animal = ?", (candidato_id,)
+                ):
+                    id_cria_generada = candidato_id
+                else:
+                    id_cria_generada = f"ani-{uuid.uuid4()}"
+                nueva_condicion_madre = "Vaca parida"
+                nueva_prenada_madre = 0
+
+            if id_cria_generada and body.datos_cria and num_cria:
+                hierro_cria = (body.datos_cria.hierro or "").strip() or (
+                    cfg["hierro_oficial"] if cfg else hembra["hierro"]
+                )
+                cond_cria = "Becerro" if body.datos_cria.sexo == "Macho" else "Becerra"
+                raza_row = conn.fetch_one(
+                    "SELECT id_raza FROM CATALOGO_RAZAS WHERE (id_finca IS NULL OR id_finca = ?) AND (id_raza = ? OR LOWER(nombre_raza) = LOWER(?))",
+                    (id_finca, body.datos_cria.id_raza, body.datos_cria.id_raza),
+                )
+                id_raza_final = raza_row["id_raza"] if raza_row else hembra["id_raza"]
+                conn.execute(
+                    """
+                    INSERT INTO ANIMALES (
+                        id_animal, id_finca, numero_identificador, hierro, nombre_alias, sexo,
+                        id_raza, proposito, condicion_fisiologica, esta_prenada,
+                        id_madre, id_padre, peso_actual_kg, estado_actual, creado_en, actualizado_en
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, 'Doble Propósito', ?, 0, ?, ?, ?, 'Activo', ?, ?)
+                    """,
+                    (
+                        id_cria_generada,
+                        id_finca,
+                        num_cria,
+                        hierro_cria,
+                        body.datos_cria.nombre_alias.strip(),
+                        body.datos_cria.sexo,
+                        id_raza_final,
+                        cond_cria,
+                        hembra["id_animal"],
+                        id_macho,
+                        body.datos_cria.peso_nacer_kg,
+                        ts,
+                        ts,
+                    ),
+                )
+
             conn.execute(
                 """
-                INSERT INTO ANIMALES (
-                    id_animal, numero_identificador, hierro, nombre_alias, sexo,
-                    id_raza, proposito, condicion_fisiologica, esta_prenada,
-                    id_madre, id_padre, peso_actual_kg, estado_actual, creado_en, actualizado_en
-                ) VALUES (?, ?, ?, ?, ?, ?, 'Doble Propósito', ?, 0, ?, ?, ?, 'Activo', ?, ?)
+                INSERT INTO EVENTOS_REPRODUCTIVOS (
+                    id_evento_reproductivo, id_finca, clave_envio_origen, id_hembra, tipo_evento,
+                    id_macho, fecha_evento, resultado, fecha_estimada_parto,
+                    fecha_alerta_secado, id_cria_generada, observaciones, id_usuario, creado_en
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
-                    id_cria_generada,
-                    num_cria,
-                    hierro_cria,
-                    body.datos_cria.nombre_alias.strip(),
-                    body.datos_cria.sexo,
-                    id_raza_final,
-                    cond_cria,
+                    id_repro,
+                    id_finca,
+                    body.clave_envio_origen,
                     hembra["id_animal"],
+                    body.tipo_evento,
                     id_macho,
-                    body.datos_cria.peso_nacer_kg,
-                    ts,
+                    f_ev.isoformat(),
+                    body.resultado,
+                    f_parto_est,
+                    f_secado_est,
+                    id_cria_generada,
+                    body.observaciones,
+                    user["id_usuario"],
                     ts,
                 ),
             )
 
-        conn.execute(
-            """
-            INSERT INTO EVENTOS_REPRODUCTIVOS (
-                id_evento_reproductivo, clave_envio_origen, id_hembra, tipo_evento,
-                id_macho, fecha_evento, resultado, fecha_estimada_parto,
-                fecha_alerta_secado, id_cria_generada, observaciones, id_usuario, creado_en
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                id_repro,
-                body.clave_envio_origen,
-                hembra["id_animal"],
-                body.tipo_evento,
-                id_macho,
-                f_ev.isoformat(),
-                body.resultado,
-                f_parto_est,
-                f_secado_est,
-                id_cria_generada,
-                body.observaciones,
-                user["id_usuario"],
-                ts,
-            ),
-        )
+            conn.execute(
+                "UPDATE ANIMALES SET condicion_fisiologica = ?, esta_prenada = ?, actualizado_en = ? WHERE id_animal = ? AND id_finca = ?",
+                (nueva_condicion_madre, nueva_prenada_madre, ts, hembra["id_animal"], id_finca),
+            )
 
-        conn.execute(
-            "UPDATE ANIMALES SET condicion_fisiologica = ?, esta_prenada = ?, actualizado_en = ? WHERE id_animal = ?",
-            (nueva_condicion_madre, nueva_prenada_madre, ts, hembra["id_animal"]),
-        )
-
-        registrar_auditoria(
-            conn,
-            id_usuario=user["id_usuario"],
-            rol_momento=user["rol"],
-            modulo="Reproducción",
-            tipo_accion="Parto y Alta Automática de Cría" if id_cria_generada else body.tipo_evento,
-            entidad_afectada="EVENTOS_REPRODUCTIVOS",
-            id_entidad_afectada=id_repro,
-            datos={
-                "madre": hembra["numero_identificador"],
-                "tipo_evento": body.tipo_evento,
-                "id_cria_generada": id_cria_generada,
-            },
-            origen_conectividad=origen,
-            fecha_hora_campo=body.fecha_hora_campo,
-        )
-    finally:
-        conn.close()
+            registrar_auditoria(
+                conn,
+                id_usuario=user["id_usuario"],
+                rol_momento=user["rol"],
+                modulo="Reproducción",
+                tipo_accion="Parto y Alta Automática de Cría" if id_cria_generada else body.tipo_evento,
+                entidad_afectada="EVENTOS_REPRODUCTIVOS",
+                id_entidad_afectada=id_repro,
+                datos={
+                    "madre": hembra["numero_identificador"],
+                    "tipo_evento": body.tipo_evento,
+                    "id_cria_generada": id_cria_generada,
+                },
+                id_finca=id_finca,
+                origen_conectividad=origen,
+                fecha_hora_campo=body.fecha_hora_campo,
+            )
+    except HTTPException:
+        raise
+    except Exception as exc:
+        if is_unique_violation(exc):
+            previo = fetch_one(
+                "SELECT * FROM EVENTOS_REPRODUCTIVOS WHERE clave_envio_origen = ?",
+                (body.clave_envio_origen,),
+            )
+            if previo:
+                return {"idempotente": True, "evento_reproductivo": previo}
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Conflicto de unicidad al registrar el evento reproductivo o la cría.",
+            )
+        raise
 
     return {
         "id_evento_reproductivo": id_repro,

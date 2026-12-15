@@ -1,5 +1,7 @@
 import 'dart:collection';
 import 'dart:convert';
+import 'dart:math';
+import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
@@ -7,6 +9,7 @@ import 'package:uuid/uuid.dart';
 import '../../domain/models/app_models.dart';
 import '../services/api_service.dart';
 import '../services/local_sqlite_service.dart';
+import '../services/secure_token_store.dart';
 
 /// Estado persistido de arranque de la aplicación (estándar Play Store).
 class EstadoArranqueLocal {
@@ -30,13 +33,15 @@ class FincaRepository {
   static const String _kOnboardingDone = 'fc_onboarding_done_v2';
   static const String _kModoPreferido = 'fc_storage_mode_v2';
   static const String _kApiUrl = 'fc_api_url';
-  static const String _kJwtToken = 'fc_jwt_token';
   static const String _kUserJson = 'fc_user_json';
-  static const String _kSyncLogin = 'fc_session_sync_login';
-  static const String _kSyncCred = 'fc_session_sync_cred';
+  // Claves legacy eliminadas en MEJ-02 (se borran si existían en instalaciones previas)
+  static const String _kLegacyJwtToken = 'fc_jwt_token';
+  static const String _kLegacySyncLogin = 'fc_session_sync_login';
+  static const String _kLegacySyncCred = 'fc_session_sync_cred';
 
   final ApiService api;
   final LocalSqliteService localDb;
+  final SecureTokenStore tokenStore;
   final Uuid _uuid = const Uuid();
 
   // Estructuras en memoria O(1) y FIFO:
@@ -44,7 +49,12 @@ class FincaRepository {
   final Set<String> _retirosActivosSet = {};
   final Queue<OperacionColaCampo> _colaFifo = Queue<OperacionColaCampo>();
 
-  FincaRepository({required this.api, required this.localDb});
+  FincaRepository({
+    required this.api,
+    required this.localDb,
+    SecureTokenStore? tokenStore,
+  }) : tokenStore =
+            tokenStore ?? SecureTokenStore(usarMemoria: localDb.usarMemoria);
 
   List<AnimalCache> get listaPadronMemoria =>
       _mapaPadronPorNumero.values.toList()
@@ -55,12 +65,94 @@ class FincaRepository {
   List<OperacionColaCampo> get colaPendienteMemoria => _colaFifo.toList();
   int get cantidadColaPendiente => _colaFifo.length;
 
-  /// Hash determinista SHA-256 con salt de dominio para validar contraseñas/PIN sin internet.
+  /// Derivación PBKDF2-HMAC-SHA256 con salt aleatorio por cuenta (MEJ-02).
   String calcularHashOffline(String login, String credencial) {
     final normLogin = login.trim().toLowerCase().replaceAll(' ', '');
     final normCred = credencial.trim();
-    final bytes = utf8.encode('fincacontrol_auth_v2::$normLogin::$normCred');
-    return sha256.convert(bytes).toString();
+    final rng = Random.secure();
+    final saltBytes = List<int>.generate(16, (_) => rng.nextInt(256));
+    final saltHex = saltBytes
+        .map((b) => b.toRadixString(16).padLeft(2, '0'))
+        .join();
+    final derived = _pbkdf2HmacSha256(
+      password: '$normLogin::$normCred',
+      saltBytes: saltBytes,
+      iterations: 5000,
+    );
+    return 'pbkdf2_v1\$$saltHex\$$derived';
+  }
+
+  bool verificarCredencialOffline(
+    String login,
+    String credencial,
+    String? hashGuardado,
+  ) {
+    if (hashGuardado == null || hashGuardado.isEmpty) return false;
+    final normLogin = login.trim().toLowerCase().replaceAll(' ', '');
+    final normCred = credencial.trim();
+
+    if (hashGuardado.startsWith('pbkdf2_v1\$')) {
+      final parts = hashGuardado.split('\$');
+      if (parts.length != 3) return false;
+      final saltHex = parts[1];
+      final expectedHex = parts[2];
+      final saltBytes = _hexToBytes(saltHex);
+      if (saltBytes.isEmpty) return false;
+      final actualHex = _pbkdf2HmacSha256(
+        password: '$normLogin::$normCred',
+        saltBytes: saltBytes,
+        iterations: 5000,
+      );
+      return _constantTimeEquals(actualHex, expectedHex);
+    }
+
+    // Compatibilidad con hashes SHA-256 previos hasta que el usuario inicie sesión
+    final legacyBytes = utf8.encode('fincacontrol_auth_v2::$normLogin::$normCred');
+    final legacyHash = sha256.convert(legacyBytes).toString();
+    return _constantTimeEquals(legacyHash, hashGuardado);
+  }
+
+  String _pbkdf2HmacSha256({
+    required String password,
+    required List<int> saltBytes,
+    required int iterations,
+  }) {
+    final hmac = Hmac(sha256, utf8.encode(password));
+    final block1 = Uint8List(saltBytes.length + 4);
+    for (var i = 0; i < saltBytes.length; i++) {
+      block1[i] = saltBytes[i];
+    }
+    block1[saltBytes.length + 3] = 1;
+
+    var u = hmac.convert(block1).bytes;
+    final out = Uint8List.fromList(u);
+    for (var i = 1; i < iterations; i++) {
+      u = hmac.convert(u).bytes;
+      for (var j = 0; j < out.length; j++) {
+        out[j] ^= u[j];
+      }
+    }
+    return out.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+  }
+
+  List<int> _hexToBytes(String hex) {
+    if (hex.length.isOdd) return const [];
+    final out = <int>[];
+    for (var i = 0; i < hex.length; i += 2) {
+      final byte = int.tryParse(hex.substring(i, i + 2), radix: 16);
+      if (byte == null) return const [];
+      out.add(byte);
+    }
+    return out;
+  }
+
+  bool _constantTimeEquals(String a, String b) {
+    if (a.length != b.length) return false;
+    var diff = 0;
+    for (var i = 0; i < a.length; i++) {
+      diff |= a.codeUnitAt(i) ^ b.codeUnitAt(i);
+    }
+    return diff == 0;
   }
 
   void _reconstruirIndicesEnMemoria(List<AnimalCache> padron) {
@@ -577,9 +669,26 @@ class FincaRepository {
       }
     }
 
-    final token = prefs.getString(_kJwtToken);
+    // MEJ-02: Limpiar claves inseguras de versiones previas si existieran
+    if (prefs.containsKey(_kLegacySyncCred) ||
+        prefs.containsKey(_kLegacySyncLogin) ||
+        prefs.containsKey(_kLegacyJwtToken)) {
+      final legacyJwt = prefs.getString(_kLegacyJwtToken);
+      if (legacyJwt != null && legacyJwt.isNotEmpty) {
+        final existing = await tokenStore.leerAccessToken();
+        if (existing == null || existing.isEmpty) {
+          await tokenStore.guardarTokens(accessToken: legacyJwt);
+        }
+      }
+      await prefs.remove(_kLegacyJwtToken);
+      await prefs.remove(_kLegacySyncLogin);
+      await prefs.remove(_kLegacySyncCred);
+    }
+
+    final token = await tokenStore.leerAccessToken();
+    final refreshToken = await tokenStore.leerRefreshToken();
     if (token != null && token.isNotEmpty) {
-      api.setToken(token);
+      api.setToken(token, refreshToken: refreshToken);
     }
 
     UsuarioSistema? activeUser;
@@ -587,6 +696,16 @@ class FincaRepository {
     if (onboardingDone && userRaw != null && userRaw.isNotEmpty) {
       activeUser =
           UsuarioSistema.fromJson(jsonDecode(userRaw) as Map<String, dynamic>);
+    } else if (onboardingDone && modo == 'SOLO_LOCAL') {
+      activeUser = const UsuarioSistema(
+        idUsuario: 'usr-local-propietario',
+        nombreCompleto: 'Propietario',
+        cedulaTelefono: null,
+        cargoFinca: 'Propietario (Modo Local)',
+        identificadorAcceso: 'modo_local',
+        rol: RolUsuario.administrador,
+        activo: true,
+      );
     }
 
     return EstadoArranqueLocal(
@@ -601,18 +720,18 @@ class FincaRepository {
     required String modoPreferido,
     required UsuarioSistema usuarioActivo,
     String? jwtToken,
-    required String loginSync,
-    required String credSync,
+    String? refreshToken,
   }) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_kOnboardingDone, true);
     await prefs.setString(_kModoPreferido, modoPreferido);
     await prefs.setString(_kUserJson, jsonEncode(usuarioActivo.toJson()));
-    await prefs.setString(_kSyncLogin, loginSync.trim().toLowerCase());
-    await prefs.setString(_kSyncCred, credSync.trim());
     if (jwtToken != null && jwtToken.isNotEmpty) {
-      api.setToken(jwtToken);
-      await prefs.setString(_kJwtToken, jwtToken);
+      api.setToken(jwtToken, refreshToken: refreshToken);
+      await tokenStore.guardarTokens(
+        accessToken: jwtToken,
+        refreshToken: refreshToken,
+      );
     }
     await localDb.guardarReferenciaJson('ESTADO_INSTALACION', {
       'onboarding_completado': true,
@@ -629,7 +748,7 @@ class FincaRepository {
 
   // --- Flujos de Configuración Inicial de Primera Vez (Estándar Play Store) ---
 
-  /// Opción A del Paso 3: Conectar ahora a Internet (SQLite Cloud) y respaldar de inmediato.
+  /// Flujo Nube: Conectar ahora a Internet (SQLite Cloud / Render), verificar unicidad y crear Finca aislada.
   Future<UsuarioSistema> completarOnboardingEnNube({
     required String nombreCompleto,
     required String cedulaTelefono,
@@ -638,13 +757,21 @@ class FincaRepository {
     required String credencial,
     required ConfiguracionFinca configuracion,
   }) async {
+    final loginClean =
+        identificadorAcceso.trim().toLowerCase().replaceAll(' ', '');
+    final (disponible, msgDisp) =
+        await api.verificarDisponibilidadUsuario(loginClean);
+    if (!disponible) {
+      throw ApiException(msgDisp, statusCode: 409);
+    }
+
     final idLocal = 'usr-${_uuid.v4()}';
-    final (token, user, cfgRemota) = await api.bootstrapInicial(
+    final (token, refreshToken, user, cfgRemota) = await api.bootstrapInicial(
       idUsuario: idLocal,
       nombreCompleto: nombreCompleto,
       cedulaTelefono: cedulaTelefono,
       cargoFinca: cargoFinca,
-      identificadorAcceso: identificadorAcceso,
+      identificadorAcceso: loginClean,
       credencial: credencial,
       configuracion: configuracion,
       origenConectividad: 'ONLINE_DIRECTO',
@@ -656,11 +783,113 @@ class FincaRepository {
       modoPreferido: 'NUBE',
       usuarioActivo: user,
       jwtToken: token,
-      loginSync: user.identificadorAcceso,
-      credSync: credencial,
+      refreshToken: refreshToken,
     );
     await sincronizarCacheDesdeServidor();
     return user;
+  }
+
+  /// Flujo Modo Local Puro (Sin Cuenta ni Internet):
+  /// Solo guarda los datos de la finca en el SQLite del teléfono y NO intenta subir nada a la nube
+  /// hasta que el usuario decida voluntariamente crear una cuenta verificada con conexión.
+  Future<UsuarioSistema> completarOnboardingSoloLocal({
+    required ConfiguracionFinca configuracion,
+  }) async {
+    final userLocal = UsuarioSistema(
+      idUsuario: 'usr-local-propietario',
+      nombreCompleto: 'Propietario',
+      cedulaTelefono: null,
+      cargoFinca: 'Propietario (Modo Local)',
+      identificadorAcceso: 'modo_local',
+      rol: RolUsuario.administrador,
+      activo: true,
+      ultimoAccesoEn: DateTime.now().millisecondsSinceEpoch,
+    );
+
+    await localDb.guardarReferenciaJson(
+      'PARAMETROS_CAMPO',
+      configuracion.toJson(),
+    );
+    await leerRazasCacheadas();
+    await _marcarOnboardingCompletado(
+      modoPreferido: 'SOLO_LOCAL',
+      usuarioActivo: userLocal,
+      jwtToken: null,
+    );
+    return userLocal;
+  }
+
+  /// Puente Local -> Nube:
+  /// Exige conexión a internet, verifica en vivo que el nombre de usuario esté disponible globalmente,
+  /// crea la cuenta y su nueva finca aislada en la nube y sube todos los registros locales acumulados.
+  Future<(UsuarioSistema, int)> migrarFincaLocalANube({
+    required String nombreCompleto,
+    required String cedulaTelefono,
+    required String cargoFinca,
+    required String identificadorAcceso,
+    required String credencial,
+  }) async {
+    final loginClean =
+        identificadorAcceso.trim().toLowerCase().replaceAll(' ', '');
+    if (loginClean.length < 3) {
+      throw const ApiException(
+        'El nombre de usuario debe tener al menos 3 caracteres.',
+      );
+    }
+
+    final servidorOk = await api.verificarSaludServidor();
+    if (!servidorOk) {
+      throw const ApiException(
+        'Necesitas conexión a internet para crear tu cuenta y verificar que el nombre de usuario esté disponible.',
+      );
+    }
+
+    final (disponible, msgDisp) =
+        await api.verificarDisponibilidadUsuario(loginClean);
+    if (!disponible) {
+      throw ApiException(msgDisp, statusCode: 409);
+    }
+
+    final cfgLocal = await leerConfiguracionCacheada();
+    final idUsuario = 'usr-${_uuid.v4()}';
+    final (token, refreshToken, userRemoto, cfgRemota) =
+        await api.bootstrapInicial(
+      idUsuario: idUsuario,
+      nombreCompleto: nombreCompleto,
+      cedulaTelefono: cedulaTelefono,
+      cargoFinca:
+          cargoFinca.trim().isEmpty ? 'Propietario / Administrador' : cargoFinca,
+      identificadorAcceso: loginClean,
+      credencial: credencial,
+      configuracion: cfgLocal,
+      origenConectividad: 'ONLINE_DIRECTO',
+    );
+
+    // Eliminar cualquier BOOTSTRAP_INICIAL previo si existía en cola para no duplicarlo
+    final bootstrapsPrevios = _colaFifo
+        .where((op) => op.tipoOperacion == 'BOOTSTRAP_INICIAL')
+        .toList();
+    for (final b in bootstrapsPrevios) {
+      await localDb.eliminarDeCola(b.claveEnvioOrigen);
+    }
+    final restantes = await localDb.leerColaPendienteFifo();
+    _colaFifo
+      ..clear()
+      ..addAll(restantes);
+
+    await localDb.guardarReferenciaJson('PARAMETROS_CAMPO', cfgRemota.toJson());
+    await _guardarCuentasLocales([]); // Limpia marcador local sin cuenta
+    await _upsertCuentaLocal(userRemoto, credencialPlana: credencial);
+    await _marcarOnboardingCompletado(
+      modoPreferido: 'NUBE',
+      usuarioActivo: userRemoto,
+      jwtToken: token,
+      refreshToken: refreshToken,
+    );
+
+    final subidos = await sincronizarColaFifo();
+    await sincronizarCacheDesdeServidor();
+    return (userRemoto, subidos);
   }
 
   /// Opción B del Paso 3: Guardar en Local y usar la app sin internet.
@@ -717,8 +946,6 @@ class FincaRepository {
       modoPreferido: 'LOCAL',
       usuarioActivo: user,
       jwtToken: null,
-      loginSync: loginClean,
-      credSync: credencial,
     );
     return user;
   }
@@ -728,7 +955,7 @@ class FincaRepository {
     required String login,
     required String credencial,
   }) async {
-    final (token, user) = await api.login(
+    final (token, refreshToken, user) = await api.login(
       identificadorAcceso: login,
       credencial: credencial,
     );
@@ -737,8 +964,7 @@ class FincaRepository {
       modoPreferido: 'NUBE',
       usuarioActivo: user,
       jwtToken: token,
-      loginSync: user.identificadorAcceso,
-      credSync: credencial,
+      refreshToken: refreshToken,
     );
     await sincronizarCacheDesdeServidor();
     if (user.rol == RolUsuario.administrador) {
@@ -768,16 +994,17 @@ class FincaRepository {
         await _procesarBootstrapPendienteSiExiste();
 
         try {
-          final (token, user) = await api.login(
+          final (token, refreshToken, user) = await api.login(
             identificadorAcceso: loginClean,
             credencial: credClean,
           );
           await _upsertCuentaLocal(user, credencialPlana: credClean);
+          await tokenStore.guardarTokens(
+            accessToken: token,
+            refreshToken: refreshToken,
+          );
           final prefs = await SharedPreferences.getInstance();
-          await prefs.setString(_kJwtToken, token);
           await prefs.setString(_kUserJson, jsonEncode(user.toJson()));
-          await prefs.setString(_kSyncLogin, loginClean);
-          await prefs.setString(_kSyncCred, credClean);
 
           await sincronizarColaFifo();
           await sincronizarCacheDesdeServidor();
@@ -797,7 +1024,7 @@ class FincaRepository {
       }
     }
 
-    // Validación Offline contra SQLite local (SHA-256)
+    // Validación Offline contra SQLite local (PBKDF2-HMAC-SHA256)
     final cuentas = await leerCuentasLocales();
     final encontrada = cuentas.where(
       (c) => c.usuario.identificadorAcceso.toLowerCase() == loginClean,
@@ -816,27 +1043,28 @@ class FincaRepository {
       );
     }
 
-    final hashEsperado = cuenta.credencialHashOffline;
-    if (hashEsperado == null ||
-        hashEsperado != calcularHashOffline(loginClean, credClean)) {
+    if (!verificarCredencialOffline(
+      loginClean,
+      credClean,
+      cuenta.credencialHashOffline,
+    )) {
       throw const ApiException('Usuario o contraseña incorrectos.');
     }
 
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_kUserJson, jsonEncode(cuenta.usuario.toJson()));
-    await prefs.setString(_kSyncLogin, loginClean);
-    await prefs.setString(_kSyncCred, credClean);
 
     return (cuenta.usuario, false);
   }
 
   Future<void> cerrarSesion() async {
-    api.setToken(null);
+    api.clearTokens();
+    await tokenStore.limpiarTokens();
     final prefs = await SharedPreferences.getInstance();
-    await prefs.remove(_kJwtToken);
     await prefs.remove(_kUserJson);
-    await prefs.remove(_kSyncLogin);
-    await prefs.remove(_kSyncCred);
+    await prefs.remove(_kLegacyJwtToken);
+    await prefs.remove(_kLegacySyncLogin);
+    await prefs.remove(_kLegacySyncCred);
   }
 
   // --- Operaciones Local-First con Encolamiento Automático ---
@@ -926,13 +1154,27 @@ class FincaRepository {
   }) async {
     final loginClean =
         identificadorAcceso.trim().toLowerCase().replaceAll(' ', '');
+    if (loginClean.length < 3) {
+      throw const ApiException(
+        'El nombre de usuario debe tener al menos 3 caracteres.',
+      );
+    }
     final cuentas = await leerCuentasLocales();
     if (cuentas.any(
       (c) => c.usuario.identificadorAcceso.toLowerCase() == loginClean,
     )) {
       throw ApiException(
         'El usuario "@$loginClean" ya existe en esta finca.',
+        statusCode: 409,
       );
+    }
+
+    if (permitirRed && await api.verificarSaludServidor()) {
+      final (disponible, msgDisp) =
+          await api.verificarDisponibilidadUsuario(loginClean);
+      if (!disponible) {
+        throw ApiException(msgDisp, statusCode: 409);
+      }
     }
 
     final nuevoId = 'usr-${_uuid.v4()}';
@@ -1046,7 +1288,7 @@ class FincaRepository {
       );
       final millis =
           DateTime.tryParse(op.fechaHoraCapturaIso)?.millisecondsSinceEpoch;
-      final (token, _, _) = await api.bootstrapInicial(
+      final (token, refreshToken, _, _) = await api.bootstrapInicial(
         idUsuario: p['id_usuario']?.toString(),
         nombreCompleto: p['nombre_completo']?.toString() ?? 'Administrador',
         cedulaTelefono: p['cedula_telefono']?.toString(),
@@ -1057,8 +1299,10 @@ class FincaRepository {
         origenConectividad: 'OFFLINE_SINCRONIZADO',
         fechaHoraCampo: millis,
       );
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(_kJwtToken, token);
+      await tokenStore.guardarTokens(
+        accessToken: token,
+        refreshToken: refreshToken,
+      );
       await localDb.eliminarDeCola(op.claveEnvioOrigen);
     }
 
@@ -1070,23 +1314,21 @@ class FincaRepository {
 
   Future<void> _asegurarTokenValidoParaSincronizar() async {
     if (api.jwtToken != null && api.jwtToken!.isNotEmpty) return;
-    final prefs = await SharedPreferences.getInstance();
-    final savedToken = prefs.getString(_kJwtToken);
-    if (savedToken != null && savedToken.isNotEmpty) {
-      api.setToken(savedToken);
+    final savedAccess = await tokenStore.leerAccessToken();
+    final savedRefresh = await tokenStore.leerRefreshToken();
+    if (savedAccess != null && savedAccess.isNotEmpty) {
+      api.setToken(savedAccess, refreshToken: savedRefresh);
       return;
     }
-    final syncLogin = prefs.getString(_kSyncLogin);
-    final syncCred = prefs.getString(_kSyncCred);
-    if (syncLogin != null &&
-        syncLogin.isNotEmpty &&
-        syncCred != null &&
-        syncCred.isNotEmpty) {
-      final (token, _) = await api.login(
-        identificadorAcceso: syncLogin,
-        credencial: syncCred,
-      );
-      await prefs.setString(_kJwtToken, token);
+    if (savedRefresh != null && savedRefresh.isNotEmpty) {
+      try {
+        final (newAccess, newRefresh, _) =
+            await api.renovarSesionConRefreshToken(savedRefresh);
+        await tokenStore.guardarTokens(
+          accessToken: newAccess,
+          refreshToken: newRefresh,
+        );
+      } catch (_) {}
     }
   }
 
@@ -1257,25 +1499,32 @@ class FincaRepository {
       }
     }
 
-    // Re-autenticar con el usuario actualmente en sesión antes de enviar capturas de campo
-    final prefs = await SharedPreferences.getInstance();
-    final syncLogin = prefs.getString(_kSyncLogin);
-    final syncCred = prefs.getString(_kSyncCred);
-    if (syncLogin != null &&
-        syncCred != null &&
-        syncLogin.isNotEmpty &&
-        syncCred.isNotEmpty) {
-      try {
-        final (tok, _) = await api.login(
-          identificadorAcceso: syncLogin,
-          credencial: syncCred,
-        );
-        await prefs.setString(_kJwtToken, tok);
-      } catch (_) {}
-    }
-
+    // Si el access token expiró, renovarlo de forma segura usando el Refresh Token (MEJ-02)
     if (operacionesCampo.isNotEmpty) {
-      final resultados = await api.sincronizarColaLote(operacionesCampo);
+      Future<List<Map<String, dynamic>>> enviarLote() =>
+          api.sincronizarColaLote(operacionesCampo);
+
+      List<Map<String, dynamic>> resultados;
+      try {
+        resultados = await enviarLote();
+      } on ApiException catch (e) {
+        if (e.statusCode == 401) {
+          final refresh = await tokenStore.leerRefreshToken();
+          if (refresh != null && refresh.isNotEmpty) {
+            final (newAccess, newRefresh, _) =
+                await api.renovarSesionConRefreshToken(refresh);
+            await tokenStore.guardarTokens(
+              accessToken: newAccess,
+              refreshToken: newRefresh,
+            );
+            resultados = await enviarLote();
+          } else {
+            rethrow;
+          }
+        } else {
+          rethrow;
+        }
+      }
       for (final r in resultados) {
         if (r['estado'] == 'SINCRONIZADO') {
           final clave = r['clave_envio_origen']?.toString() ?? '';
@@ -2028,12 +2277,12 @@ class FincaRepository {
       }
       final dup = _mapaPadronPorNumero[numCriaClean];
       if (dup != null) {
+        final etiquetaDup = dup.nombreAlias.isEmpty
+            ? '#${dup.numeroIdentificador}'
+            : '"${dup.nombreAlias}"';
         throw ApiException(
-          'El N° Identificador #$numCriaClean ya está ocupado en el censo activo por "${dup.nombreAlias}".',
+          'El N° Identificador #$numCriaClean ya está ocupado en el censo activo por $etiquetaDup.',
         );
-      }
-      if (datosCria.nombreAlias.trim().isEmpty) {
-        throw const ApiException('Ingresa el nombre o alias de la cría.');
       }
       if (datosCria.pesoNacerKg <= 0) {
         throw const ApiException(

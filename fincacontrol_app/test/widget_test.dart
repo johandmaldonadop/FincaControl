@@ -1,16 +1,20 @@
+import 'dart:convert';
 import 'package:fincacontrol_app/data/repositories/finca_repository.dart';
 import 'package:fincacontrol_app/data/services/api_service.dart';
 import 'package:fincacontrol_app/data/services/local_sqlite_service.dart';
+import 'package:fincacontrol_app/data/services/secure_token_store.dart';
 import 'package:fincacontrol_app/domain/models/app_models.dart';
 import 'package:fincacontrol_app/main.dart';
 import 'package:fincacontrol_app/ui/view_models/app_view_model.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   testWidgets(
-      'Primera apertura (Play Store) muestra Configuración Inicial y no Login',
+      'Primera apertura pregunta primero Nube vs Modo Local (sin cuenta precargada)',
       (WidgetTester tester) async {
     SharedPreferences.setMockInitialValues({});
     final repo = FincaRepository(
@@ -22,11 +26,297 @@ void main() {
 
     await tester.pumpWidget(FincaControlApp(vm: vm));
     expect(
-      find.text('CONFIGURACIÓN INICIAL • PASO 1 DE 3'),
+      find.text('1. Elige dónde guardar tus datos'),
       findsOneWidget,
     );
-    expect(find.text('1. Crea tu Cuenta Principal'), findsOneWidget);
+    expect(find.text('Guardar en la Nube (Con Cuenta)'), findsOneWidget);
+    expect(find.text('Usar en Modo Local (Sin Cuenta)'), findsOneWidget);
     expect(find.textContaining('ENTRAR CON 1 TOQUE'), findsNothing);
+    // El usuario no debe ver ningún ícono de configuración de URL del servidor
+    expect(find.byIcon(Icons.settings_outlined), findsNothing);
+
+    // Si elige Guardar en la Nube, el campo de usuario es visible y permite escribir con ancho completo
+    await tester.ensureVisible(
+      find.text('Continuar: Crear Cuenta en la Nube ➔'),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Continuar: Crear Cuenta en la Nube ➔'));
+    await tester.pumpAndSettle();
+    final campoUsuario = find.widgetWithText(
+      TextField,
+      'Usuario Único de Acceso *',
+    );
+    expect(campoUsuario, findsOneWidget);
+    expect(tester.getSize(campoUsuario).width, greaterThan(200));
+    await tester.enterText(campoUsuario, 'jose_ganadero');
+    await tester.pump();
+    expect(find.text('jose_ganadero'), findsOneWidget);
+
+    // Volver atrás y elegir Modo Local -> avanza directo a Datos Básicos sin pedir cuenta
+    await tester.ensureVisible(find.text('← Atrás'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('← Atrás'));
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.text('Usar en Modo Local (Sin Cuenta)'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Usar en Modo Local (Sin Cuenta)'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(
+      find.text('Continuar: Configurar Finca en Local ➔'),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Continuar: Configurar Finca en Local ➔'));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text('2. Datos Básicos de la Finca (Modo Local)'),
+      findsOneWidget,
+    );
+    expect(find.text('Usuario Único de Acceso *'), findsNothing);
+  });
+
+  test(
+      'Modo Solo Local (sin cuenta) -> captura local -> Pasar a la Nube bloquea @jose ocupado y sube datos con @jose_hato2',
+      () async {
+    bool bootstrapEjecutado = false;
+    int operacionesSincronizadas = 0;
+
+    final mockClient = MockClient((req) async {
+      final path = req.url.path;
+      if (path == '/api/v1/health') {
+        return http.Response(
+          jsonEncode({'status': 'ok', 'fincas_registradas': 1}),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
+      if (path == '/api/v1/auth/disponible') {
+        final login = (req.url.queryParameters['login'] ?? '').toLowerCase();
+        if (login == 'jose') {
+          return http.Response(
+            jsonEncode({
+              'disponible': false,
+              'identificador_acceso': 'jose',
+              'mensaje': 'El nombre de usuario "@jose" ya está registrado.',
+            }),
+            200,
+            headers: {'content-type': 'application/json; charset=utf-8'},
+          );
+        }
+        return http.Response(
+          jsonEncode({
+            'disponible': true,
+            'identificador_acceso': login,
+            'mensaje': 'Nombre de usuario "@$login" disponible.',
+          }),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
+      if (path == '/api/v1/auth/bootstrap-inicial') {
+        bootstrapEjecutado = true;
+        final body = jsonDecode(req.body) as Map<String, dynamic>;
+        return http.Response(
+          jsonEncode({
+            'token': 'jwt-hato2',
+            'refresh_token': 'ref-hato2',
+            'usuario': {
+              'id_usuario': body['id_usuario'] ?? 'usr-hato2',
+              'id_finca': 'fin-hato2',
+              'nombre_completo': body['nombre_completo'],
+              'cargo_finca': body['cargo_finca'],
+              'identificador_acceso': body['identificador_acceso'],
+              'rol': 'ADMINISTRADOR',
+              'activo': true,
+            },
+            'configuracion': body['configuracion'],
+          }),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
+      if (path == '/api/v1/animales' && req.method == 'POST') {
+        operacionesSincronizadas++;
+        return http.Response(
+          jsonEncode({'id_animal': 'ani-042', 'numero_identificador': '042'}),
+          201,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
+      if (path == '/api/v1/campo/sincronizar-lote') {
+        final body = jsonDecode(req.body) as Map<String, dynamic>;
+        final ops = body['operaciones'] as List<dynamic>;
+        operacionesSincronizadas += ops.length;
+        return http.Response(
+          jsonEncode({
+            'resultados': ops
+                .map(
+                  (o) => {
+                    'clave_envio_origen':
+                        (o as Map<String, dynamic>)['clave_envio_origen'],
+                    'estado': 'SINCRONIZADO',
+                  },
+                )
+                .toList(),
+          }),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
+      if (path == '/api/v1/campo/padron-activo') {
+        return http.Response(
+          jsonEncode({
+            'configuracion_campo': {
+              'nombre_finca': 'Hato Local Dos',
+              'hierro_oficial': 'HL2',
+              'proposito_principal': 'Doble Propósito',
+              'ubicacion': 'Zulia',
+              'capacidad_tanque_litros': 1500,
+              'precio_ref_leche': 0.50,
+              'precio_ref_carne_kg': 2.00,
+            },
+            'catalogo_razas': [],
+            'padron_activo': [],
+          }),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
+      if (path == '/api/v1/configuracion') {
+        return http.Response(
+          jsonEncode({
+            'nombre_finca': 'Hato Local Dos',
+            'hierro_oficial': 'HL2',
+            'proposito_principal': 'Doble Propósito',
+            'ubicacion': 'Zulia',
+            'capacidad_tanque_litros': 1500,
+            'litros_disponibles_tanque': 16.0,
+            'precio_ref_leche': 0.50,
+            'precio_ref_carne_kg': 2.00,
+          }),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
+      if (path == '/api/v1/finanzas') {
+        return http.Response(
+          jsonEncode({
+            'kpis': {
+              'total_ingresos': 0.0,
+              'total_egresos': 0.0,
+              'utilidad_neta': 0.0,
+              'margen_operativo_pct': 0.0,
+              'total_litros_producidos': 16.0,
+              'costo_directo_por_litro': 0.0,
+            },
+            'transacciones': [],
+          }),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
+      if (path == '/api/v1/admin/resumen-rapido') {
+        return http.Response(
+          jsonEncode({
+            'leche_en_tanque_litros': 16.0,
+            'capacidad_tanque_litros': 1500.0,
+            'ordenado_hoy_litros': 16.0,
+            'rebano_activo_total': 1,
+            'hembras_prenadas': 0,
+            'beneficiados_en_canal': 0,
+            'animales_en_retiro_sanitario': 0,
+            'utilidad_en_caja_usd': 0.0,
+            'alertas': [],
+          }),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
+      return http.Response(
+        jsonEncode({'items': []}),
+        200,
+        headers: {'content-type': 'application/json; charset=utf-8'},
+      );
+    });
+
+    SharedPreferences.setMockInitialValues({});
+    final repo = FincaRepository(
+      api: ApiService(
+        initialBaseUrl: 'https://fincacontrol.onrender.com',
+        client: mockClient,
+      ),
+      localDb: LocalSqliteService(usarMemoria: true),
+      tokenStore: SecureTokenStore(usarMemoria: true),
+    );
+    final vm = AppViewModel(repo: repo, habilitarMonitorAutomatico: false);
+    await vm.inicializar();
+
+    // 1. Arranca en Modo Solo Local sin pedir cuenta
+    await vm.finalizarOnboardingSoloLocal(
+      datosFinca: const ConfiguracionFinca(
+        nombreFinca: 'Hato Local Dos',
+        hierroOficial: 'HL2',
+        propositoPrincipal: 'Doble Propósito',
+        ubicacion: 'Zulia',
+        capacidadTanqueLitros: 1500,
+        precioRefLeche: 0.50,
+        precioRefCarneKg: 2.00,
+      ),
+    );
+    expect(vm.esModoSoloLocal, isTrue);
+    expect(vm.colaPendienteCount, 0);
+    expect(bootstrapEjecutado, isFalse);
+
+    // 2. Registra una vaca y un ordeño trabajando 100% en local (no sube nada aunque el servidor responda)
+    final (vaca, subioVaca) = await vm.registrarAnimalCenso(
+      numeroIdentificador: '042',
+      hierro: 'HL2',
+      nombreAlias: 'Lucero',
+      sexo: 'Hembra',
+      raza: vm.razas.first,
+      proposito: 'Doble Propósito',
+      condicionFisiologica: 'Vaca parida',
+      estaPrenada: false,
+      pesoActualKg: 440,
+    );
+    expect(subioVaca, isFalse);
+    await vm.registrarOrdenoIndividual(
+      animal: vaca,
+      jornada: 'Mañana',
+      cantidadLitros: 16.0,
+    );
+    expect(vm.colaPendienteCount, 2);
+    expect(operacionesSincronizadas, 0);
+
+    // 3. Intenta pasar a la nube con @jose (ya ocupado por otra persona) -> Rechazado con 409 sin perder datos
+    final (okOcupado, _) = await vm.activarNubeDesdeModoLocal(
+      nombreCompleto: 'José Chacón',
+      cedulaTelefono: '',
+      cargoFinca: 'Propietario',
+      identificadorAcceso: 'jose',
+      credencial: '123456',
+    );
+    expect(okOcupado, isFalse);
+    expect(vm.esModoSoloLocal, isTrue);
+    expect(vm.mensajeError, contains('@jose'));
+    expect(bootstrapEjecutado, isFalse);
+
+    // 4. Elige @jose_hato2 disponible -> Crea nueva finca aislada y sube automáticamente los 2 registros locales
+    final (okLibre, subidos) = await vm.activarNubeDesdeModoLocal(
+      nombreCompleto: 'José Chacón',
+      cedulaTelefono: '',
+      cargoFinca: 'Propietario',
+      identificadorAcceso: 'jose_hato2',
+      credencial: '123456',
+    );
+    expect(okLibre, isTrue);
+    expect(subidos, 2);
+    expect(operacionesSincronizadas, 2);
+    expect(vm.esModoSoloLocal, isFalse);
+    expect(vm.modoPreferido, 'NUBE');
+    expect(vm.enLinea, isTrue);
+    expect(vm.colaPendienteCount, 0);
   });
 
   testWidgets(
@@ -644,5 +934,120 @@ void main() {
       ),
       throwsA(isA<ApiException>()),
     );
+  });
+
+  test(
+      'Fase 3/4 (MEJ-02 y MEJ-16): URL Render por defecto, PBKDF2 offline y Refresh Token automático con MockClient',
+      () async {
+    expect(ApiService.defaultServerUrl(), 'https://fincacontrol.onrender.com');
+
+    int intentosLote = 0;
+    bool refreshLlamado = false;
+
+    final mockClient = MockClient((req) async {
+      final path = req.url.path;
+      if (path == '/api/v1/campo/sincronizar-lote') {
+        intentosLote++;
+        if (req.headers['Authorization'] == 'Bearer expired-jwt') {
+          return http.Response(
+            jsonEncode({'detail': 'La sesion ha expirado.'}),
+            401,
+            headers: {'content-type': 'application/json; charset=utf-8'},
+          );
+        }
+        final body = jsonDecode(req.body) as Map<String, dynamic>;
+        final ops = (body['operaciones'] as List<dynamic>);
+        return http.Response(
+          jsonEncode({
+            'resultados': ops
+                .map(
+                  (o) => {
+                    'clave_envio_origen':
+                        (o as Map<String, dynamic>)['clave_envio_origen'],
+                    'estado': 'SINCRONIZADO',
+                  },
+                )
+                .toList(),
+          }),
+          200,
+        );
+      }
+      if (path == '/api/v1/auth/refresh') {
+        refreshLlamado = true;
+        return http.Response(
+          jsonEncode({
+            'token': 'fresh-jwt-2026',
+            'refresh_token': 'fresh-refresh-2026',
+            'usuario': {
+              'id_usuario': 'usr-1',
+              'nombre_completo': 'Admin Render',
+              'cargo_finca': 'Propietario',
+              'identificador_acceso': 'admin',
+              'rol': 'ADMINISTRADOR',
+              'activo': true,
+            },
+          }),
+          200,
+        );
+      }
+      if (path == '/api/v1/campo/padron-activo') {
+        return http.Response(
+          jsonEncode({
+            'configuracion_campo': ConfiguracionFinca.vaciaInicial().toJson(),
+            'catalogo_razas': [],
+            'padron_activo': [],
+          }),
+          200,
+        );
+      }
+      return http.Response(jsonEncode({'status': 'ok'}), 200);
+    });
+
+    SharedPreferences.setMockInitialValues({});
+    final store = SecureTokenStore(usarMemoria: true);
+    await store.guardarTokens(
+      accessToken: 'expired-jwt',
+      refreshToken: 'valid-refresh-1',
+    );
+    final api = ApiService(
+      initialBaseUrl: 'https://fincacontrol.onrender.com',
+      client: mockClient,
+    );
+    api.setToken('expired-jwt', refreshToken: 'valid-refresh-1');
+
+    final repo = FincaRepository(
+      api: api,
+      localDb: LocalSqliteService(usarMemoria: true),
+      tokenStore: store,
+    );
+
+    // 1. Verificar PBKDF2 offline con salt aleatorio (dos hashes distintos validan la misma clave)
+    final h1 = repo.calcularHashOffline('admin', '987654');
+    final h2 = repo.calcularHashOffline('admin', '987654');
+    expect(h1.startsWith('pbkdf2_v1\$'), isTrue);
+    expect(h1 == h2, isFalse);
+    expect(repo.verificarCredencialOffline('admin', '987654', h1), isTrue);
+    expect(repo.verificarCredencialOffline('admin', '000000', h1), isFalse);
+
+    // 2. Encolar captura offline y sincronizar con JWT vencido -> debe rotar via /auth/refresh
+    await repo.encolarOperacionPendiente(
+      tipoOperacion: 'ORDENO',
+      endpointDestino: '/api/v1/campo/ordenos',
+      payload: {
+        'numero_identificador': '042',
+        'fecha_hora': '2026-12-13T06:00:00',
+        'jornada': 'Mañana',
+        'cantidad_litros': 14.5,
+      },
+    );
+    expect(repo.cantidadColaPendiente, 1);
+
+    final subidos = await repo.sincronizarColaFifo();
+    expect(refreshLlamado, isTrue);
+    expect(intentosLote, 2);
+    expect(subidos, 1);
+    expect(repo.cantidadColaPendiente, 0);
+    expect(await store.leerAccessToken(), 'fresh-jwt-2026');
+    expect(await store.leerRefreshToken(), 'fresh-refresh-2026');
   });
 }

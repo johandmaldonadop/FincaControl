@@ -326,23 +326,23 @@ flowchart LR
 ### Checklist de Ejecución
 
 #### ⚙️ Backend & SQLite Cloud
-- [ ] **`MEJ-01`:** Bloquear `POST /api/v1/auth/bootstrap-inicial` cuando ya exista un administrador activo.
-- [ ] **`MEJ-04`:** Implementar `with transaction() as conn:` (`BEGIN IMMEDIATE / COMMIT / ROLLBACK`) y aplicarlo en ventas, partos, sanidad y bootstrap.
-- [ ] **`MEJ-05`:** Mover validaciones previas dentro de la transacción de escritura (eliminar TOCTOU) y devolver `409 Conflict` limpio.
-- [ ] **`MEJ-06`:** Reemplazar `_RAW_CONN` + `_DB_LOCK` por pool de conexiones con `__enter__`/`__exit__`, timeouts y reintentos solo en lecturas.
-- [ ] **`MEJ-03`:** Validar `JWT_SECRET` obligatorio en producción, parametrizar `CORS` y validar `db_name`.
-- [ ] **`MEJ-08`:** Calcular KPIs financieros en SQL (`SUM(CASE WHEN ...)`) y agregar caché TTL en `get_current_user` + delta-sync (`?since=`).
-- [ ] **`MEJ-09`:** Añadir `lifespan`, `/api/v1/health` resiliente (`503`), `@app.exception_handler` global y `logging`.
-- [ ] **`MEJ-07` & `MEJ-10`:** Usar `fetchone()` en `fetch_one`, versionado `SCHEMA_MIGRATIONS`, validar fechas ISO/límites en Pydantic y extraer `services/`.
+- [x] **`MEJ-01`:** Bloquear `POST /api/v1/auth/bootstrap-inicial` cuando ya exista un administrador activo (`HTTP 403`).
+- [x] **`MEJ-04`:** Implementar `with transaction() as conn:` (`BEGIN IMMEDIATE / COMMIT / ROLLBACK`) y aplicarlo en ventas, partos, sanidad, ordeño, pesaje, usuarios y bootstrap.
+- [x] **`MEJ-05`:** Mover validaciones previas dentro de la transacción de escritura (eliminar TOCTOU) y devolver `409 Conflict` / idempotencia limpia.
+- [x] **`MEJ-06`:** Reemplazar `_RAW_CONN` + `_DB_LOCK` por pool acotado de conexiones (`LifoQueue`) con `__enter__`/`__exit__`, timeouts y reintentos solo en lecturas `SELECT`.
+- [x] **`MEJ-03`:** Validar `JWT_SECRET` obligatorio en producción (`APP_ENV=production`), parametrizar `CORS` y validar `db_name` por regex.
+- [x] **`MEJ-08`:** Calcular KPIs financieros en SQL (`SUM(CASE WHEN ...)`) y agregar caché TTL en `get_current_user` (con invalidación inmediata) + delta-sync (`?since=`).
+- [x] **`MEJ-09`:** Añadir `lifespan`, `/api/v1/health` resiliente (`503`), `@app.exception_handler` global y `logging` estructurado.
+- [x] **`MEJ-07` & `MEJ-10`:** Usar `fetchone()` en `fetch_one`, validar fechas ISO (`IsoDateStr`) y límites `Query(ge=1, le=200)` en Pydantic/routers *(extracción opcional de `services/` y migraciones incrementales reservadas para evolución v2)*.
 
 #### 📱 Frontend Flutter
-- [ ] **`MEJ-02`:** Migrar JWT a `flutter_secure_storage`, eliminar `_kSyncCred` en texto plano y usar Refresh Tokens.
-- [ ] **`MEJ-11`:** Sustituir polling de 20 s por `connectivity_plus`, ciclo de vida de la app y descargas paralelas con `Future.wait`.
-- [ ] **`MEJ-12`:** Construir las pantallas de **Caja y Costos** (`/api/v1/finanzas`) y **Historial de Acciones** (`/api/v1/admin/historial`).
-- [ ] **`MEJ-13` & `MEJ-14`:** Modularizar `FincaRepository` / `AppViewModel` por dominio y usar `txn.batch()` en `LocalSqliteService`.
+- [x] **`MEJ-02`:** Migrar JWT y Refresh Token a `flutter_secure_storage` (`SecureTokenStore`), eliminar `_kSyncCred` en texto plano y fortalecer hash offline con `PBKDF2-HMAC-SHA256` + salt aleatorio.
+- [x] **`MEJ-11`:** Sustituir polling agresivo de 20 s por ciclo de vida (`AppLifecycleState.resumed`), respaldo pasivo de 2 min y descargas paralelas con `Future.wait`.
+- [x] **`MEJ-12`:** Construir las pantallas de **Caja y Costos (`$/L`)** (`/api/v1/finanzas`) y **Historial de Auditoría Inmutable** (`/api/v1/admin/historial`) exclusivas del Administrador.
+- [x] **`MEJ-14`:** Optimizar `LocalSqliteService` con `txn.batch()` en `guardarPadronActivo` y `PRAGMA journal_mode = WAL` *(modularización `MEJ-13` reservada para evolución v2)*.
 
 #### 🧪 QA & DevOps
-- [ ] **`MEJ-15`:** Crear suite aislada con `pytest` para backend y SQLite.
-- [ ] **`MEJ-16` & `MEJ-17`:** Ampliar tests HTTP en Flutter, configurar CI en GitHub Actions, `Dockerfile`, rate limiting en login y despliegue HTTPS.
+- [x] **`MEJ-15`:** Crear suite aislada con `pytest` en `backend/tests/` (6/6 pruebas aprobadas sobre SQLite temporal).
+- [x] **`MEJ-16` & `MEJ-17`:** Ampliar tests HTTP con `MockClient` en Flutter (9/9 pruebas aprobadas), configurar CI en `.github/workflows/ci.yml` y desplegar API HTTPS en **Render** (`https://fincacontrol.onrender.com`).
 
 [⬆ Volver al Índice](#indice)
