@@ -476,7 +476,7 @@ class _SideNavDrawer extends StatelessWidget {
                 const Padding(
                   padding: EdgeInsets.fromLTRB(12, 4, 12, 6),
                   child: Text(
-                    'MÓDULOS ACTIVOS EN ESTA ENTREGA',
+                    'MÓDULOS DE GESTIÓN',
                     style: TextStyle(
                       fontSize: 11.5,
                       fontWeight: FontWeight.w800,
