@@ -191,6 +191,7 @@ class _ConfiguracionScreenState extends State<ConfiguracionScreen> {
                         .contains(_proposito)
                     ? _proposito
                     : 'Doble Propósito',
+                isExpanded: true,
                 decoration: const InputDecoration(
                   labelText: 'Propósito Principal *',
                 ),

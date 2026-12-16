@@ -84,9 +84,9 @@ def _normalize_connection_url(raw_url: str) -> tuple[str, str]:
     if db_name == "chinook.sqlite":
         db_name = SQLITECLOUD_DB
     db_name = _validate_db_name(db_name)
-    # Incluir el nombre de la BD en la URL evita un round-trip extra de USE DATABASE
-    full_url = urlunparse((parsed.scheme, parsed.netloc, f"/{db_name}", "", parsed.query, ""))
-    return full_url, db_name
+    # Conectar al nodo raíz y seleccionar la BD con USE DATABASE (compatibilidad total con driver sqlitecloud)
+    node_url = urlunparse((parsed.scheme, parsed.netloc, "", "", parsed.query, ""))
+    return node_url, db_name
 
 
 def _create_raw_connection():
@@ -106,20 +106,18 @@ def _create_raw_connection():
     if not raw_url:
         raise DatabaseUnavailableError("Falta SQLITECLOUD_URL en las variables de entorno.")
 
-    full_url, db_name = _normalize_connection_url(raw_url)
+    node_url, db_name = _normalize_connection_url(raw_url)
     last_err = None
     for attempt in range(3):
         try:
-            try:
-                conn = sqlitecloud.connect(full_url, timeout=DB_CONNECT_TIMEOUT)
-            except TypeError:
-                conn = sqlitecloud.connect(full_url)
+            conn = sqlitecloud.connect(node_url)
+            conn.execute(f"USE DATABASE {db_name};")
             conn.execute("PRAGMA foreign_keys = ON;")
             return conn
         except Exception as exc:
             last_err = exc
             logger.warning("Reintentando conexión a SQLite Cloud (%d/3): %s", attempt + 1, exc)
-            time.sleep(0.4 * (attempt + 1))
+            time.sleep(0.5 * (attempt + 1))
     raise DatabaseUnavailableError(f"No se pudo conectar a SQLite Cloud ({db_name}): {last_err}") from last_err
 
 

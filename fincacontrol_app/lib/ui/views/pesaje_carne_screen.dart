@@ -180,6 +180,7 @@ class _PesajeCarneScreenState extends State<PesajeCarneScreen> {
           DropdownButtonFormField<String>(
             key: ValueKey('pes_${animal.numeroIdentificador}_${todos.length}'),
             initialValue: animal.numeroIdentificador,
+            isExpanded: true,
             decoration: const InputDecoration(
               labelText: 'Ejemplar en Manga (#N° ID) *',
             ),

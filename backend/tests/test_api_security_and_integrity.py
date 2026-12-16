@@ -460,3 +460,325 @@ def test_validacion_iso_paginacion_health_y_delta_sync(client: TestClient):
     assert r_delta.status_code == 200
     assert r_delta.json()["es_delta"] is True
     assert r_delta.json()["padron_activo"] == []
+
+
+def test_animal_y_cria_sin_nombre_y_aislamiento_operativo_multifinca(client: TestClient):
+    f1 = _bootstrap_admin(client)
+    h1 = {"Authorization": f"Bearer {f1['token']}"}
+
+    # 1. Alta de animal SIN nombre_alias (campo opcional)
+    r_vaca = client.post(
+        "/api/v1/animales",
+        headers=h1,
+        json={
+            "numero_identificador": "501",
+            "nombre_alias": "",
+            "sexo": "Hembra",
+            "id_raza": "raz-carora",
+            "condicion_fisiologica": "Vaca seca",
+            "esta_prenada": True,
+            "peso_actual_kg": 450,
+        },
+    )
+    assert r_vaca.status_code == 201, r_vaca.text
+
+    # Registrar operación en todos los módulos de Finca 1 (incluyendo parto con cría SIN nombre)
+    assert (
+        client.post(
+            "/api/v1/campo/ordenos",
+            headers=h1,
+            json={
+                "clave_envio_origen": "iso-ord-1",
+                "numero_identificador": "501",
+                "fecha_hora": "2026-12-16T06:00:00",
+                "jornada": "Mañana",
+                "cantidad_litros": 18.5,
+            },
+        ).status_code
+        == 201
+    )
+    assert (
+        client.post(
+            "/api/v1/campo/pesajes",
+            headers=h1,
+            json={
+                "clave_envio_origen": "iso-pes-1",
+                "numero_identificador": "501",
+                "fecha_pesaje": "2026-12-16",
+                "peso_kg": 465.0,
+            },
+        ).status_code
+        == 201
+    )
+    assert (
+        client.post(
+            "/api/v1/campo/sanidad",
+            headers=h1,
+            json={
+                "clave_envio_origen": "iso-san-1",
+                "numero_identificador": "501",
+                "tipo_evento": "Vitamina / Mineral",
+                "producto_usado": "Modificador Orgánico",
+                "dias_retiro_leche": 0,
+                "dias_retiro_carne": 0,
+                "fecha_aplicacion": "2026-12-16",
+            },
+        ).status_code
+        == 201
+    )
+    r_parto = client.post(
+        "/api/v1/campo/reproduccion",
+        headers=h1,
+        json={
+            "clave_envio_origen": "iso-rep-1",
+            "numero_hembra": "501",
+            "tipo_evento": "Parto",
+            "fecha_evento": "2026-12-16",
+            "resultado": "Parto normal",
+            "datos_cria": {
+                "numero_identificador": "502",
+                "sexo": "Macho",
+                "id_raza": "raz-carora",
+                "peso_nacer_kg": 35.0,
+            },
+        },
+    )
+    assert r_parto.status_code == 201, r_parto.text
+    assert (
+        client.post(
+            "/api/v1/finanzas",
+            headers=h1,
+            json={
+                "tipo_movimiento": "Egreso",
+                "categoria": "Sanidad y Medicinas",
+                "monto": 12.0,
+                "fecha_transaccion": "2026-12-16",
+                "descripcion": "Vitaminas",
+            },
+        ).status_code
+        == 201
+    )
+
+    # 2. Crear Finca 2 y comprobar aislamiento absoluto en TODOS los módulos
+    f2 = client.post(
+        "/api/v1/auth/bootstrap-inicial",
+        json={
+            "nombre_completo": "Dueño Finca 2",
+            "cargo_finca": "Propietario",
+            "identificador_acceso": "ganadero_f2",
+            "credencial": "abcdef",
+            "configuracion": {
+                "nombre_finca": "Hato Los Llanos",
+                "hierro_oficial": "HLL",
+                "proposito_principal": "Doble Propósito",
+                "capacidad_tanque_litros": 1200,
+                "precio_ref_leche": 0.48,
+                "precio_ref_carne_kg": 1.95,
+            },
+        },
+    )
+    assert f2.status_code == 200, f2.text
+    h2 = {"Authorization": f"Bearer {f2.json()['token']}"}
+
+    assert client.get("/api/v1/animales", headers=h2).json()["total"] == 0
+    assert client.get("/api/v1/configuracion", headers=h2).json()["tanque"]["litros_disponibles"] == 0.0
+    assert len(client.get("/api/v1/campo/ordenos", headers=h2).json()["ordenos"]) == 0
+    assert len(client.get("/api/v1/campo/pesajes", headers=h2).json()["pesajes"]) == 0
+    assert client.get("/api/v1/campo/sanidad", headers=h2).json()["total"] == 0
+    assert client.get("/api/v1/campo/reproduccion", headers=h2).json()["total"] == 0
+    assert client.get("/api/v1/finanzas", headers=h2).json()["kpis"]["total_egresos"] == 0.0
+    aud_f2 = client.get("/api/v1/admin/historial", headers=h2).json()["historial"]
+    assert all(r["id_usuario"] == f2.json()["usuario"]["id_usuario"] for r in aud_f2)
+
+
+def test_sincronizacion_lote_idempotente_cero_duplicados(client: TestClient):
+    boot = _bootstrap_admin(client)
+    h_admin = {"Authorization": f"Bearer {boot['token']}"}
+
+    assert (
+        client.post(
+            "/api/v1/animales",
+            headers=h_admin,
+            json={
+                "numero_identificador": "077",
+                "sexo": "Hembra",
+                "id_raza": "raz-carora",
+                "condicion_fisiologica": "Vaca parida",
+                "peso_actual_kg": 445,
+            },
+        ).status_code
+        == 201
+    )
+
+    lote = {
+        "operaciones": [
+            {
+                "clave_envio_origen": "batch-ord-001",
+                "tipo_operacion": "ORDENO",
+                "payload": {
+                    "numero_identificador": "077",
+                    "fecha_hora": "2026-12-16T05:30:00",
+                    "jornada": "Mañana",
+                    "cantidad_litros": 14.0,
+                },
+            }
+        ]
+    }
+
+    r1 = client.post("/api/v1/campo/sincronizar-lote", headers=h_admin, json=lote)
+    r2 = client.post("/api/v1/campo/sincronizar-lote", headers=h_admin, json=lote)
+    assert r1.status_code == 200 and r1.json()["resultados"][0]["estado"] == "SINCRONIZADO"
+    assert r2.status_code == 200 and r2.json()["resultados"][0]["estado"] == "SINCRONIZADO"
+
+    cfg = client.get("/api/v1/configuracion", headers=h_admin).json()
+    assert cfg["tanque"]["litros_disponibles"] == 14.0
+    assert len(client.get("/api/v1/campo/ordenos", headers=h_admin).json()["ordenos"]) == 1
+
+
+def test_migracion_legacy_monofinca_a_multifinca_sin_perdida_datos(tmp_path, monkeypatch):
+    import bcrypt
+
+    db_legacy = tmp_path / "legacy_monofinca.sqlite"
+    conn = sqlite3.connect(str(db_legacy))
+    try:
+        pw_hash = bcrypt.hashpw(b"legacy123", bcrypt.gensalt()).decode("utf-8")
+        conn.executescript(
+            """
+            CREATE TABLE CONFIGURACION_FINCA (
+                id_config INTEGER PRIMARY KEY CHECK (id_config = 1),
+                nombre_finca TEXT NOT NULL,
+                hierro_oficial TEXT NOT NULL,
+                proposito_principal TEXT NOT NULL,
+                ubicacion TEXT,
+                capacidad_tanque_litros REAL NOT NULL DEFAULT 2000.0,
+                precio_ref_leche REAL NOT NULL DEFAULT 0.45,
+                precio_ref_carne_kg REAL NOT NULL DEFAULT 1.85,
+                dias_gestacion_ref INTEGER NOT NULL DEFAULT 283,
+                dias_alerta_secado INTEGER NOT NULL DEFAULT 60,
+                actualizado_en INTEGER NOT NULL
+            );
+            CREATE TABLE USUARIOS (
+                id_usuario TEXT PRIMARY KEY,
+                nombre_completo TEXT NOT NULL,
+                cedula_telefono TEXT,
+                cargo_finca TEXT NOT NULL,
+                identificador_acceso TEXT NOT NULL UNIQUE,
+                credencial_hash TEXT NOT NULL,
+                rol TEXT NOT NULL,
+                activo INTEGER NOT NULL DEFAULT 1,
+                creado_por_usuario TEXT,
+                creado_en INTEGER NOT NULL,
+                ultimo_acceso_en INTEGER
+            );
+            CREATE TABLE CATALOGO_RAZAS (
+                id_raza TEXT PRIMARY KEY,
+                nombre_raza TEXT NOT NULL UNIQUE,
+                es_personalizada INTEGER NOT NULL DEFAULT 0,
+                creado_en INTEGER NOT NULL
+            );
+            CREATE TABLE ANIMALES (
+                id_animal TEXT PRIMARY KEY,
+                numero_identificador TEXT NOT NULL,
+                hierro TEXT NOT NULL,
+                nombre_alias TEXT NOT NULL,
+                sexo TEXT NOT NULL,
+                id_raza TEXT NOT NULL,
+                proposito TEXT NOT NULL,
+                condicion_fisiologica TEXT NOT NULL,
+                esta_prenada INTEGER NOT NULL DEFAULT 0,
+                id_madre TEXT,
+                id_padre TEXT,
+                peso_actual_kg REAL NOT NULL,
+                estado_actual TEXT NOT NULL DEFAULT 'Activo',
+                fecha_alta INTEGER NOT NULL,
+                ultima_actualizacion INTEGER NOT NULL
+            );
+            CREATE UNIQUE INDEX uq_numero_id_activo ON ANIMALES(numero_identificador) WHERE estado_actual = 'Activo';
+            CREATE TABLE TANQUE_LECHE (
+                id_tanque TEXT PRIMARY KEY,
+                capacidad_maxima_litros REAL NOT NULL DEFAULT 2000.0,
+                litros_disponibles REAL NOT NULL DEFAULT 0.0,
+                ultima_actualizacion INTEGER NOT NULL
+            );
+            CREATE TABLE HISTORIAL_ACCIONES (
+                id_historial TEXT PRIMARY KEY,
+                id_usuario TEXT NOT NULL,
+                rol_momento TEXT NOT NULL,
+                modulo TEXT NOT NULL,
+                tipo_accion TEXT NOT NULL,
+                entidad_afectada TEXT NOT NULL,
+                id_entidad_afectada TEXT NOT NULL,
+                datos_json TEXT,
+                origen_conectividad TEXT NOT NULL DEFAULT 'ONLINE_DIRECTO',
+                fecha_hora_campo INTEGER NOT NULL,
+                fecha_hora_servidor INTEGER NOT NULL
+            );
+            CREATE TABLE TRANSACCIONES_FINANCIERAS (id_transaccion TEXT PRIMARY KEY);
+            CREATE TABLE REGISTROS_ORDENO (id_ordeno TEXT PRIMARY KEY);
+            CREATE TABLE VENTAS_LECHE (id_venta_leche TEXT PRIMARY KEY);
+            CREATE TABLE REGISTROS_PESAJE (id_pesaje TEXT PRIMARY KEY);
+            CREATE TABLE VENTAS_CANAL (id_venta_canal TEXT PRIMARY KEY);
+            CREATE TABLE EVENTOS_SANITARIOS (
+                id_evento_sanitario TEXT PRIMARY KEY,
+                fecha_fin_retiro_leche TEXT,
+                fecha_fin_retiro_carne TEXT
+            );
+            CREATE TABLE ANIMAL_EVENTOS_SANITARIOS (id_animal TEXT, id_evento_sanitario TEXT, retiro_vigente INTEGER DEFAULT 1);
+            CREATE TABLE EVENTOS_REPRODUCTIVOS (id_evento_repro TEXT PRIMARY KEY);
+            """
+        )
+        conn.execute(
+            "INSERT INTO CONFIGURACION_FINCA VALUES (1, 'Hato Legacy', 'HL', 'Doble Propósito', 'Zulia', 2000, 0.45, 1.85, 283, 60, 1700000000000)"
+        )
+        conn.execute(
+            "INSERT INTO TANQUE_LECHE VALUES ('tanque-01', 2000.0, 45.0, 1700000000000)"
+        )
+        conn.execute(
+            "INSERT INTO CATALOGO_RAZAS VALUES ('raz-carora', 'Carora F1', 0, 1700000000000)"
+        )
+        conn.execute(
+            "INSERT INTO USUARIOS VALUES ('usr-leg', 'Dueño Legacy', NULL, 'Propietario', 'dueno_legacy', ?, 'ADMINISTRADOR', 1, NULL, 1700000000000, NULL)",
+            (pw_hash,),
+        )
+        conn.execute(
+            "INSERT INTO ANIMALES VALUES ('ani-leg', '007', 'HL', 'Estrella Legacy', 'Hembra', 'raz-carora', 'Leche', 'Vaca parida', 0, NULL, NULL, 480.0, 'Activo', 1700000000000, 1700000000000)"
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    close_pool()
+    invalidate_user_cache()
+    monkeypatch.setenv("SQLITE_LOCAL_PATH", str(db_legacy))
+    with TestClient(app) as tc:
+        r_login = tc.post(
+            "/api/v1/auth/login",
+            json={"identificador_acceso": "dueno_legacy", "credencial": "legacy123"},
+        )
+        assert r_login.status_code == 200, r_login.text
+        h_leg = {"Authorization": f"Bearer {r_login.json()['token']}"}
+        assert tc.get("/api/v1/configuracion", headers=h_leg).json()["configuracion"]["nombre_finca"] == "Hato Legacy"
+        animales = tc.get("/api/v1/animales", headers=h_leg).json()["animales"]
+        assert len(animales) == 1 and animales[0]["numero_identificador"] == "007"
+
+        # Registrar una nueva finca adicional sin pisar Hato Legacy
+        r_f2 = tc.post(
+            "/api/v1/auth/bootstrap-inicial",
+            json={
+                "nombre_completo": "Nueva Dueña",
+                "identificador_acceso": "nueva_f2",
+                "credencial": "987654",
+                "configuracion": {
+                    "nombre_finca": "Hato Nuevo 2",
+                    "hierro_oficial": "HN2",
+                    "proposito_principal": "Carne",
+                    "capacidad_tanque_litros": 1000,
+                    "precio_ref_leche": 0.45,
+                    "precio_ref_carne_kg": 1.90,
+                },
+            },
+        )
+        assert r_f2.status_code == 200, r_f2.text
+        assert tc.get("/api/v1/configuracion", headers=h_leg).json()["configuracion"]["nombre_finca"] == "Hato Legacy"
+    close_pool()
+    invalidate_user_cache()

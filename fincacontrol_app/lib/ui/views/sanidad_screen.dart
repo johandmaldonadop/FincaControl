@@ -331,6 +331,7 @@ class _SanidadScreenState extends State<SanidadScreen> {
             DropdownButtonFormField<String>(
               key: ValueKey('san_ind_$selIndiv'),
               initialValue: selIndiv,
+              isExpanded: true,
               decoration: const InputDecoration(
                 labelText: 'Animal Tratado (#N° Identificador) *',
               ),
@@ -446,6 +447,7 @@ class _SanidadScreenState extends State<SanidadScreen> {
             initialValue: _tiposEvento.contains(_tipoEvento)
                 ? _tipoEvento
                 : _tiposEvento.first,
+            isExpanded: true,
             decoration: const InputDecoration(
               labelText: 'Tipo de Evento Sanitario *',
             ),

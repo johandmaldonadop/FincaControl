@@ -312,6 +312,7 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
                 const SizedBox(height: 14),
                 DropdownButtonFormField<RolUsuario>(
                   initialValue: _rolSeleccionado,
+                  isExpanded: true,
                   decoration: const InputDecoration(
                     labelText: 'Rol de Permisos en la App (RBAC) *',
                   ),
@@ -486,7 +487,7 @@ class _MiniStat extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(14),
@@ -498,8 +499,10 @@ class _MiniStat extends StatelessWidget {
         children: [
           Text(
             label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
             style: const TextStyle(
-              fontSize: 12.5,
+              fontSize: 12,
               fontWeight: FontWeight.w700,
               color: AgroColors.textMuted,
             ),
@@ -507,8 +510,10 @@ class _MiniStat extends StatelessWidget {
           const SizedBox(height: 2),
           Text(
             val,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
             style: TextStyle(
-              fontSize: 22,
+              fontSize: 20,
               fontWeight: FontWeight.w800,
               color: color,
             ),

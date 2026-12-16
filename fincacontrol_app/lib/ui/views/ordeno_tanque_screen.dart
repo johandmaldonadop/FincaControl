@@ -500,6 +500,7 @@ class _OrdenoTanqueScreenState extends State<OrdenoTanqueScreen> {
           DropdownButtonFormField<String>(
             key: ValueKey('ord_ind_${vacaActual.numeroIdentificador}_${fuente.length}'),
             initialValue: vacaActual.numeroIdentificador,
+            isExpanded: true,
             decoration: const InputDecoration(
               labelText: 'Vaca en Ordeño (#N° ID) *',
             ),

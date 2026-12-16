@@ -157,16 +157,18 @@ class _AppShellScreenState extends State<AppShellScreen> {
                         ),
                       ),
                     ),
-                    const SizedBox(width: 10),
+                    const SizedBox(width: 8),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           const Text(
                             'FincaControl',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                               color: Colors.white,
-                              fontSize: 18,
+                              fontSize: 16.5,
                               fontWeight: FontWeight.w800,
                             ),
                           ),
@@ -176,12 +178,13 @@ class _AppShellScreenState extends State<AppShellScreen> {
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                               color: Colors.white.withValues(alpha: 0.88),
-                              fontSize: 12.5,
+                              fontSize: 12,
                             ),
                           ),
                         ],
                       ),
                     ),
+                    const SizedBox(width: 6),
                     // Píldora interactiva En Línea / Sin Señal / Solo Local
                     InkWell(
                       onTap: () async {
@@ -198,8 +201,8 @@ class _AppShellScreenState extends State<AppShellScreen> {
                       borderRadius: BorderRadius.circular(99),
                       child: Container(
                         padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 6,
+                          horizontal: 8,
+                          vertical: 5,
                         ),
                         decoration: BoxDecoration(
                           color: vm.enLinea
@@ -216,8 +219,8 @@ class _AppShellScreenState extends State<AppShellScreen> {
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             Container(
-                              width: 8,
-                              height: 8,
+                              width: 7,
+                              height: 7,
                               decoration: BoxDecoration(
                                 color: vm.enLinea
                                     ? const Color(0xFF4ADE80)
@@ -225,7 +228,7 @@ class _AppShellScreenState extends State<AppShellScreen> {
                                 shape: BoxShape.circle,
                               ),
                             ),
-                            const SizedBox(width: 5),
+                            const SizedBox(width: 4),
                             Text(
                               vm.esModoSoloLocal
                                   ? 'Solo Local'
@@ -238,7 +241,7 @@ class _AppShellScreenState extends State<AppShellScreen> {
                                 color: vm.enLinea
                                     ? Colors.white
                                     : AgroColors.warningText,
-                                fontSize: 12,
+                                fontSize: 11.5,
                                 fontWeight: FontWeight.w800,
                               ),
                             ),
@@ -248,23 +251,28 @@ class _AppShellScreenState extends State<AppShellScreen> {
                     ),
                     const SizedBox(width: 6),
                     // Indicador de Usuario Activo
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 6,
-                      ),
-                      decoration: BoxDecoration(
-                        color: esAdmin ? Colors.white : AgroColors.warningBg,
-                        borderRadius: BorderRadius.circular(99),
-                      ),
-                      child: Text(
-                        '${esAdmin ? '👨‍💼' : '👷'} ${u.nombreCorto}',
-                        style: TextStyle(
-                          color: esAdmin
-                              ? AgroColors.primaryDark
-                              : AgroColors.warningText,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w800,
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 102),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: esAdmin ? Colors.white : AgroColors.warningBg,
+                          borderRadius: BorderRadius.circular(99),
+                        ),
+                        child: Text(
+                          '${esAdmin ? '👨‍💼' : '👷'} ${u.nombreCorto}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: esAdmin
+                                ? AgroColors.primaryDark
+                                : AgroColors.warningText,
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w800,
+                          ),
                         ),
                       ),
                     ),
