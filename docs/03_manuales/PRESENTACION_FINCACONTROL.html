@@ -1,0 +1,1691 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>FincaControl — Presentación del Sistema Módulo por Módulo</title>
+  <style>
+    /* ==========================================================================
+       FINCACONTROL — PRESENTACIÓN OFICIAL (IDENTIDAD AGRO-MODERNA)
+       100% autocontenida y funcional offline • Diseño 16:9 proyectable e imprimible
+       ========================================================================== */
+    :root {
+      --primary: #146C43;
+      --primary-dark: #0D472A;
+      --primary-light: #ECFDF5;
+      --primary-border: #A7F3D0;
+      --bg-app: #F4F7F5;
+      --bg-stage: #0B1912;
+      --surface: #FFFFFF;
+      --subtle: #EDF2EE;
+      --text-main: #0F172A;
+      --text-muted: #475569;
+      --text-dim: #64748B;
+      --border: #CBD5E1;
+      --border-soft: #E2E8F0;
+      --accent: #D97706;
+      --accent-bg: #FFFBEB;
+      --accent-border: #FBBF24;
+      --accent-text: #92400E;
+      --tank-bg: #EFF6FF;
+      --tank-text: #1E40AF;
+      --tank-border: #93C5FD;
+      --danger-bg: #FEF2F2;
+      --danger-text: #991B1B;
+      --danger-border: #F87171;
+      --font: 'Inter', 'Segoe UI', system-ui, -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
+      --shadow-slide: 0 25px 60px -15px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.08);
+      --shadow-card: 0 4px 14px -2px rgba(13, 71, 42, 0.07), 0 1px 4px rgba(15, 23, 42, 0.04);
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      height: 100%;
+      font-family: var(--font);
+      background: radial-gradient(circle at 20% 20%, #133824 0%, var(--bg-stage) 58%, #07110C 100%);
+      color: var(--text-main);
+      -webkit-font-smoothing: antialiased;
+      overflow: hidden;
+    }
+
+    /* Barra superior de progreso */
+    .progress-track {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 4px;
+      background: rgba(255, 255, 255, 0.12);
+      z-index: 100;
+    }
+    .progress-fill {
+      height: 100%;
+      width: 6.25%;
+      background: linear-gradient(90deg, #4ADE80, #FBBF24);
+      transition: width 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    /* Escenario central */
+    .deck-stage {
+      width: 100vw;
+      height: calc(100vh - 64px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 18px 24px 10px 24px;
+    }
+
+    .slide {
+      display: none;
+      width: min(100%, 1240px);
+      height: min(100%, 698px);
+      aspect-ratio: 16 / 9;
+      background: var(--bg-app);
+      border-radius: 22px;
+      box-shadow: var(--shadow-slide);
+      padding: 32px 40px 26px 40px;
+      flex-direction: column;
+      justify-content: space-between;
+      position: relative;
+      overflow: hidden;
+      animation: slideIn 0.24s ease-out;
+    }
+    .slide.active {
+      display: flex;
+    }
+
+    @keyframes slideIn {
+      from { opacity: 0; transform: translateY(8px) scale(0.992); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+
+    /* Decoración sutil en esquina */
+    .slide::before {
+      content: "";
+      position: absolute;
+      top: -110px;
+      right: -110px;
+      width: 280px;
+      height: 280px;
+      border-radius: 50%;
+      background: radial-gradient(circle, rgba(20, 108, 67, 0.08) 0%, transparent 70%);
+      pointer-events: none;
+    }
+
+    /* Portada oscura */
+    .slide.cover {
+      background: linear-gradient(135deg, #092E1C 0%, #146C43 58%, #0D472A 100%);
+      color: #FFFFFF;
+      padding: 40px 48px;
+    }
+    .slide.cover::before {
+      top: -80px;
+      right: -60px;
+      width: 420px;
+      height: 420px;
+      background: radial-gradient(circle, rgba(74, 222, 128, 0.18) 0%, transparent 70%);
+    }
+
+    /* Cabecera de diapositiva estándar */
+    .slide-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 16px;
+      border-bottom: 2px solid var(--border-soft);
+      padding-bottom: 12px;
+      margin-bottom: 14px;
+      position: relative;
+      z-index: 2;
+    }
+    .slide-kicker {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 11.5px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.7px;
+      color: var(--primary);
+      background: var(--primary-light);
+      border: 1px solid var(--primary-border);
+      padding: 4px 10px;
+      border-radius: 99px;
+      margin-bottom: 6px;
+    }
+    .slide-title {
+      font-size: 26px;
+      font-weight: 800;
+      letter-spacing: -0.5px;
+      color: var(--text-main);
+      line-height: 1.15;
+    }
+    .slide-subtitle {
+      font-size: 14px;
+      color: var(--text-muted);
+      margin-top: 3px;
+      font-weight: 500;
+    }
+    .slide-num-pill {
+      font-size: 12px;
+      font-weight: 800;
+      color: var(--text-dim);
+      background: var(--surface);
+      border: 1px solid var(--border-soft);
+      padding: 6px 12px;
+      border-radius: 99px;
+      white-space: nowrap;
+    }
+
+    /* Cuerpo flexible */
+    .slide-body {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 14px;
+      position: relative;
+      z-index: 2;
+      min-height: 0;
+    }
+
+    /* Pie de diapositiva */
+    .slide-footer {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 11.5px;
+      color: var(--text-dim);
+      font-weight: 600;
+      border-top: 1px solid var(--border-soft);
+      padding-top: 9px;
+      margin-top: 10px;
+      position: relative;
+      z-index: 2;
+    }
+    .slide.cover .slide-footer {
+      border-top-color: rgba(255, 255, 255, 0.18);
+      color: rgba(255, 255, 255, 0.78);
+    }
+
+    /* Sistemas de grillas y tarjetas */
+    .grid-2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+    .grid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+    .grid-2-1 { display: grid; grid-template-columns: 1.25fr 1fr; gap: 16px; }
+    .grid-1-2 { display: grid; grid-template-columns: 1fr 1.35fr; gap: 16px; }
+
+    .card {
+      background: var(--surface);
+      border: 1.5px solid var(--border-soft);
+      border-radius: 16px;
+      padding: 16px 18px;
+      box-shadow: var(--shadow-card);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .card.primary {
+      background: var(--primary-light);
+      border-color: var(--primary-border);
+    }
+    .card.accent {
+      background: var(--accent-bg);
+      border-color: var(--accent-border);
+    }
+    .card.tank {
+      background: var(--tank-bg);
+      border-color: var(--tank-border);
+    }
+    .card.danger {
+      background: var(--danger-bg);
+      border-color: var(--danger-border);
+    }
+    .card.dark {
+      background: #0F172A;
+      border-color: #334155;
+      color: #F8FAFC;
+    }
+    .card h3 {
+      font-size: 15.5px;
+      font-weight: 800;
+      color: var(--text-main);
+      display: flex;
+      align-items: center;
+      gap: 7px;
+    }
+    .card.dark h3 { color: #FFFFFF; }
+    .card.primary h3 { color: var(--primary-dark); }
+    .card.accent h3 { color: var(--accent-text); }
+    .card.tank h3 { color: var(--tank-text); }
+    .card.danger h3 { color: var(--danger-text); }
+
+    .card p, .card li {
+      font-size: 13px;
+      line-height: 1.45;
+      color: var(--text-muted);
+    }
+    .card.dark p, .card.dark li { color: #CBD5E1; }
+
+    ul.clean {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    ul.clean li {
+      position: relative;
+      padding-left: 16px;
+    }
+    ul.clean li::before {
+      content: "▸";
+      position: absolute;
+      left: 0;
+      color: var(--primary);
+      font-weight: 800;
+    }
+    .card.danger ul.clean li::before { color: var(--danger-text); }
+    .card.accent ul.clean li::before { color: var(--accent); }
+    .card.tank ul.clean li::before { color: var(--tank-text); }
+    .card.dark ul.clean li::before { color: #4ADE80; }
+
+    /* Badges y código */
+    .badge-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 4px 10px;
+      border-radius: 99px;
+      font-size: 11.5px;
+      font-weight: 700;
+      background: var(--subtle);
+      color: var(--text-main);
+      border: 1px solid var(--border);
+    }
+    .badge.green { background: var(--primary-light); color: var(--primary-dark); border-color: var(--primary-border); }
+    .badge.amber { background: var(--accent-bg); color: var(--accent-text); border-color: var(--accent-border); }
+    .badge.blue { background: var(--tank-bg); color: var(--tank-text); border-color: var(--tank-border); }
+    .badge.red { background: var(--danger-bg); color: var(--danger-text); border-color: var(--danger-border); }
+    .badge.glass {
+      background: rgba(255, 255, 255, 0.14);
+      color: #FFFFFF;
+      border-color: rgba(255, 255, 255, 0.28);
+      padding: 6px 13px;
+      font-size: 12.5px;
+    }
+
+    code {
+      font-family: 'Cascadia Code', 'Fira Code', Consolas, monospace;
+      font-size: 0.9em;
+      background: rgba(15, 23, 42, 0.07);
+      padding: 1px 5px;
+      border-radius: 5px;
+      color: #0D472A;
+      font-weight: 600;
+    }
+    .card.dark code {
+      background: rgba(255, 255, 255, 0.12);
+      color: #86EFAC;
+    }
+
+    /* Métricas destacadas */
+    .kpi-big {
+      font-size: 32px;
+      font-weight: 800;
+      letter-spacing: -0.8px;
+      line-height: 1.05;
+      color: var(--primary-dark);
+    }
+    .card.tank .kpi-big { color: var(--tank-text); }
+    .card.accent .kpi-big { color: var(--accent-text); }
+    .card.danger .kpi-big { color: var(--danger-text); }
+
+    /* Tablas limpias */
+    table.mini-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12.5px;
+      background: var(--surface);
+      border-radius: 12px;
+      overflow: hidden;
+      border: 1.5px solid var(--border-soft);
+    }
+    table.mini-table th {
+      background: var(--primary-dark);
+      color: #FFFFFF;
+      text-align: left;
+      padding: 8px 11px;
+      font-weight: 700;
+      font-size: 12px;
+    }
+    table.mini-table td {
+      padding: 7px 11px;
+      border-top: 1px solid var(--border-soft);
+      color: var(--text-muted);
+      vertical-align: top;
+    }
+    table.mini-table tr:nth-child(even) td {
+      background: #F8FAF9;
+    }
+
+    /* Flujos horizontales con flechas */
+    .flow-row {
+      display: flex;
+      align-items: stretch;
+      gap: 8px;
+    }
+    .flow-step {
+      flex: 1;
+      background: var(--surface);
+      border: 1.5px solid var(--border-soft);
+      border-radius: 14px;
+      padding: 12px 13px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      box-shadow: var(--shadow-card);
+    }
+    .flow-step .step-num {
+      font-size: 11px;
+      font-weight: 800;
+      color: var(--primary);
+      text-transform: uppercase;
+    }
+    .flow-step h4 {
+      font-size: 13.5px;
+      font-weight: 800;
+      color: var(--text-main);
+    }
+    .flow-step p {
+      font-size: 12px;
+      color: var(--text-muted);
+      line-height: 1.38;
+    }
+    .flow-arrow {
+      display: flex;
+      align-items: center;
+      font-size: 20px;
+      font-weight: 800;
+      color: var(--primary);
+    }
+
+    /* Portada específica */
+    .cover-grid {
+      display: grid;
+      grid-template-columns: 1.35fr 0.85fr;
+      gap: 28px;
+      align-items: center;
+      flex: 1;
+      z-index: 2;
+    }
+    .cover-title {
+      font-size: 52px;
+      font-weight: 800;
+      letter-spacing: -1.5px;
+      line-height: 1.04;
+      margin: 12px 0 12px 0;
+    }
+    .cover-desc {
+      font-size: 18px;
+      line-height: 1.45;
+      color: rgba(255, 255, 255, 0.9);
+      max-width: 610px;
+      margin-bottom: 20px;
+    }
+    .cover-logo-box {
+      background: rgba(255, 255, 255, 0.10);
+      border: 1.5px solid rgba(255, 255, 255, 0.22);
+      border-radius: 26px;
+      padding: 24px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      gap: 14px;
+      backdrop-filter: blur(8px);
+    }
+    .cover-logo-img {
+      width: 170px;
+      height: 170px;
+      object-fit: contain;
+      border-radius: 28px;
+      background: #FFFFFF;
+      padding: 10px;
+      box-shadow: 0 14px 32px rgba(0, 0, 0, 0.28);
+    }
+    .cover-logo-fallback {
+      width: 170px;
+      height: 170px;
+      border-radius: 28px;
+      background: #FFFFFF;
+      color: var(--primary-dark);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      font-size: 72px;
+      box-shadow: 0 14px 32px rgba(0, 0, 0, 0.28);
+    }
+
+    /* Barra inferior de controles */
+    .controls-bar {
+      position: fixed;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      height: 64px;
+      background: rgba(11, 25, 18, 0.92);
+      backdrop-filter: blur(10px);
+      border-top: 1px solid rgba(255, 255, 255, 0.12);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 24px;
+      color: #F8FAFC;
+      z-index: 120;
+      gap: 12px;
+    }
+    .ctrl-group {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .ctrl-btn {
+      background: rgba(255, 255, 255, 0.10);
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      color: #FFFFFF;
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 700;
+      padding: 8px 13px;
+      border-radius: 10px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: background 0.15s ease, transform 0.12s ease;
+    }
+    .ctrl-btn:hover:not(:disabled) {
+      background: rgba(255, 255, 255, 0.20);
+      transform: translateY(-1px);
+    }
+    .ctrl-btn:disabled {
+      opacity: 0.35;
+      cursor: not-allowed;
+    }
+    .ctrl-btn.primary {
+      background: var(--primary);
+      border-color: #34D399;
+    }
+    .ctrl-btn.primary:hover:not(:disabled) {
+      background: #198754;
+    }
+    .slide-counter {
+      font-size: 13px;
+      font-weight: 700;
+      color: #DCFCE7;
+      padding: 0 8px;
+      min-width: 118px;
+      text-align: center;
+    }
+
+    /* Panel flotante de notas del expositor */
+    .notes-drawer {
+      position: fixed;
+      bottom: 76px;
+      right: 24px;
+      width: min(440px, calc(100vw - 48px));
+      background: #0F172A;
+      color: #F8FAFC;
+      border: 1.5px solid #334155;
+      border-radius: 16px;
+      padding: 16px 18px;
+      box-shadow: 0 20px 45px rgba(0, 0, 0, 0.45);
+      z-index: 150;
+      display: none;
+    }
+    .notes-drawer.open { display: block; }
+    .notes-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 8px;
+      font-size: 12.5px;
+      font-weight: 800;
+      color: #4ADE80;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+    .notes-body {
+      font-size: 13.5px;
+      line-height: 1.5;
+      color: #E2E8F0;
+    }
+
+    /* Modal nativo de índice (<dialog>) */
+    dialog.index-dialog {
+      margin: auto;
+      width: min(940px, 92vw);
+      max-height: 84vh;
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 22px 24px;
+      background: var(--bg-app);
+      color: var(--text-main);
+      box-shadow: 0 28px 70px rgba(0, 0, 0, 0.55);
+    }
+    dialog.index-dialog::backdrop {
+      background: rgba(11, 25, 18, 0.72);
+      backdrop-filter: blur(4px);
+    }
+    .dialog-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 14px;
+      padding-bottom: 10px;
+      border-bottom: 1.5px solid var(--border-soft);
+    }
+    .index-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+      gap: 10px;
+    }
+    .index-item {
+      text-align: left;
+      background: var(--surface);
+      border: 1.5px solid var(--border-soft);
+      border-radius: 12px;
+      padding: 11px 12px;
+      cursor: pointer;
+      font-family: inherit;
+      transition: all 0.14s ease;
+    }
+    .index-item:hover {
+      border-color: var(--primary);
+      background: var(--primary-light);
+    }
+    .index-item.current {
+      border-color: var(--primary);
+      background: var(--primary-light);
+      box-shadow: 0 0 0 2px rgba(20, 108, 67, 0.2);
+    }
+    .index-item .num {
+      font-size: 11px;
+      font-weight: 800;
+      color: var(--primary);
+    }
+    .index-item .ttl {
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--text-main);
+      margin-top: 2px;
+    }
+
+    /* Responsive para pantallas pequeñas */
+    @media (max-width: 960px) {
+      html, body { overflow: auto; }
+      .deck-stage { height: auto; min-height: calc(100vh - 64px); padding: 12px 12px 84px 12px; }
+      .slide { height: auto; min-height: 540px; aspect-ratio: auto; padding: 20px; }
+      .cover-grid, .grid-2, .grid-3, .grid-4, .grid-2-1, .grid-1-2 { grid-template-columns: 1fr; }
+      .flow-row { flex-direction: column; }
+      .flow-arrow { justify-content: center; transform: rotate(90deg); }
+      .cover-title { font-size: 36px; }
+      .hide-sm { display: none; }
+    }
+
+    /* Impresión / Exportación a PDF */
+    @media print {
+      @page {
+        size: 13.333in 7.5in;
+        margin: 0;
+      }
+      html, body {
+        background: #FFFFFF !important;
+        overflow: visible !important;
+        height: auto !important;
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+      }
+      .progress-track, .controls-bar, .notes-drawer, dialog.index-dialog {
+        display: none !important;
+      }
+      .deck-stage {
+        display: block !important;
+        height: auto !important;
+        padding: 0 !important;
+      }
+      .slide {
+        display: flex !important;
+        width: 13.333in !important;
+        height: 7.5in !important;
+        max-width: none !important;
+        border-radius: 0 !important;
+        box-shadow: none !important;
+        page-break-after: always;
+        break-after: page;
+        animation: none !important;
+      }
+    }
+  </style>
+</head>
+<body>
+
+  <div class="progress-track" aria-hidden="true">
+    <div class="progress-fill" id="progressFill"></div>
+  </div>
+
+  <main class="deck-stage" id="deckStage">
+
+    <!-- ======================================================================
+         DIAPOSITIVA 1: PORTADA
+         ====================================================================== -->
+    <section class="slide cover active" data-title="Portada: FincaControl" data-notes="Bienvenidos. Presentamos FincaControl, una aplicación móvil nativa en Flutter conectada a FastAPI y SQLite Cloud para gestionar fincas ganaderas de doble propósito (leche y carne), capaz de trabajar tanto en línea como en campo sin cobertura celular.">
+      <div class="badge-row" style="z-index:2;">
+        <span class="badge glass">📱 Flutter Android (Local-First)</span>
+        <span class="badge glass">⚙️ FastAPI • Render</span>
+        <span class="badge glass">☁️ SQLite Cloud (14 Tablas)</span>
+        <span class="badge glass">🏡 Multi-Finca + RBAC</span>
+      </div>
+
+      <div class="cover-grid">
+        <div>
+          <span style="font-size: 13px; font-weight: 800; letter-spacing: 1px; text-transform: uppercase; color: #86EFAC;">
+            Sistema Integral de Gestión Ganadera de Doble Propósito
+          </span>
+          <h1 class="cover-title">FincaControl</h1>
+          <p class="cover-desc">
+            Explicación completa del funcionamiento de la aplicación ya terminada, <strong>módulo por módulo</strong>: desde la captura táctica en corral sin internet hasta el control financiero y la auditoría en la nube.
+          </p>
+          <div style="display:flex; gap:18px; flex-wrap:wrap; font-size:14px; color:#DCFCE7; font-weight:600;">
+            <span>👥 <strong>Autores:</strong> Johan Maldonado – José Chacón</span>
+            <span>📅 <strong>Entrega Final:</strong> Diciembre 2026</span>
+          </div>
+        </div>
+
+        <div class="cover-logo-box">
+          <img
+            src="../01_planificacion/fincacontrol_logo_1024.png"
+            alt="Logo oficial FincaControl"
+            class="cover-logo-img"
+            onerror="this.style.display='none'; document.getElementById('logoFallback').style.display='flex';"
+          >
+          <div id="logoFallback" class="cover-logo-fallback">🐄</div>
+          <div>
+            <div style="font-size:16px; font-weight:800; color:#FFFFFF;">MVP 100% Completado</div>
+            <div style="font-size:12.5px; color:#DCFCE7;">7 Módulos Operativos • 2 Roles • Offline FIFO</div>
+          </div>
+        </div>
+      </div>
+
+      <footer class="slide-footer">
+        <span>FincaControl • Presentación Técnica y Funcional</span>
+        <span>Usa las flechas ← → para navegar • Tecla G para Índice</span>
+      </footer>
+    </section>
+
+    <!-- ======================================================================
+         DIAPOSITIVA 2: PROBLEMÁTICA Y PROPUESTA DE VALOR
+         ====================================================================== -->
+    <section class="slide" data-title="Problemática y Propuesta de Valor" data-notes="Partimos de cuatro problemas críticos observados en la ganadería de doble propósito: registros en papel que se pierden, riesgo de contaminar el tanque de leche por falta de control de retiros médicos, desconocimiento de la rentabilidad real por litro y falta de internet en los potreros. FincaControl resuelve los cuatro de raíz.">
+      <header class="slide-header">
+        <div>
+          <span class="slide-kicker">Contexto y Propósito</span>
+          <h2 class="slide-title">¿Qué problema resuelve FincaControl?</h2>
+          <p class="slide-subtitle">Transformación digital adaptada a la realidad operativa de la vaquera, la manga y la gerencia</p>
+        </div>
+        <span class="slide-num-pill">02 / 16</span>
+      </header>
+
+      <div class="slide-body">
+        <div class="grid-2">
+          <div class="card danger">
+            <h3>⚠️ Dolores Operativos Tradicionales</h3>
+            <ul class="clean">
+              <li><strong>Cuadernos de vaquera dispersos:</strong> pérdida de partos, pesajes y montas; imposibilidad de consultar la historia del animal en corral.</li>
+              <li><strong>Riesgo sanitario e inocuidad:</strong> ordeñar vacas recién tratadas con antibióticos contamina todo el tanque de leche comercial.</li>
+              <li><strong>Ceguera de rentabilidad:</strong> no se conoce la Ganancia Diaria de Peso (<code>GDP</code>), la utilidad neta real ni el costo directo por litro producido.</li>
+              <li><strong>Zonas rurales sin cobertura:</strong> las aplicaciones puramente web fallan en mangas de pesaje y potreros alejados sin Wi-Fi ni datos móviles.</li>
+            </ul>
+          </div>
+
+          <div class="card primary">
+            <h3>✅ Solución Integral FincaControl</h3>
+            <ul class="clean">
+              <li><strong>Captura Offline-First real (FIFO):</strong> el trabajador registra sin señal y la app sincroniza automáticamente en orden cronológico al detectar red.</li>
+              <li><strong>Semáforo sanitario automático:</strong> desvía la leche en retiro a <em>Descarte</em> y bloquea físicamente la venta en canal durante la carencia.</li>
+              <li><strong>Conciliación física y financiera:</strong> cada ordeño suma al tanque y cada despacho de leche o venta en canal genera su ingreso en Caja.</li>
+              <li><strong>Aislamiento Multi-Finca + RBAC:</strong> cada unidad productiva opera aislada con roles separados para <code>Administrador</code> y <code>Trabajador</code>.</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+
+      <footer class="slide-footer">
+        <span>FincaControl • Doble Propósito (Leche y Carne)</span>
+        <span>Diapositiva 2 de 16</span>
+      </footer>
+    </section>
+
+    <!-- ======================================================================
+         DIAPOSITIVA 3: ARQUITECTURA TECNOLÓGICA
+         ====================================================================== -->
+    <section class="slide" data-title="Arquitectura Tecnológica (3 Capas)" data-notes="La arquitectura es Cliente-Servidor en 3 capas con persistencia dual asimétrica: el teléfono no clona toda la base de datos histórica, sino únicamente 3 tablas ligeras y estructuras en memoria O(1), mientras SQLite Cloud actúa como fuente única de verdad con 14 tablas y aislamiento multi-finca.">
+      <header class="slide-header">
+        <div>
+          <span class="slide-kicker">Ingeniería del Sistema</span>
+          <h2 class="slide-title">Arquitectura en 3 Capas y Persistencia Dual Asimétrica</h2>
+          <p class="slide-subtitle">Diseño Local-First en móvil Android respaldado por API REST modular y clúster en la nube</p>
+        </div>
+        <span class="slide-num-pill">03 / 16</span>
+      </header>
+
+      <div class="slide-body">
+        <div class="flow-row">
+          <div class="flow-step" style="border-color: var(--primary-border);">
+            <span class="step-num">Capa 1 • Frontend Móvil</span>
+            <h4>📱 Flutter (Dart • MVVM + Repository)</h4>
+            <p style="margin-top:4px;">
+              • <strong>SQLite Local (3 tablas):</strong> <code>cache_padron_activo</code>, <code>cache_referencia_resumen</code>, <code>cola_envios_campo</code>.<br>
+              • <strong>Índices O(1) en RAM:</strong> búsqueda instantánea por arete, <code>Set</code> de retiros activos y cola <code>FIFO</code>.<br>
+              • <strong>Seguridad móvil:</strong> <code>flutter_secure_storage</code> (Keystore) + hash offline <code>PBKDF2-HMAC-SHA256</code>.
+            </p>
+          </div>
+
+          <div class="flow-arrow">⇄</div>
+
+          <div class="flow-step" style="border-color: var(--tank-border);">
+            <span class="step-num" style="color: var(--tank-text);">Capa 2 • Backend API REST</span>
+            <h4>⚙️ FastAPI (/api/v1 en Render)</h4>
+            <p style="margin-top:4px;">
+              • <strong>27+ Endpoints</strong> agrupados en 4 routers (<code>auth</code>, <code>core</code>, <code>campo</code>, <code>comercial</code>).<br>
+              • <strong>Seguridad RBAC:</strong> <code>Access JWT</code> + rotación de <code>Refresh Tokens</code> + <code>BCrypt</code>.<br>
+              • <strong>Sincronización segura:</strong> transacciones atómicas, idempotencia, <code>delta-sync (?since=)</code> y <code>id_finca</code>.
+            </p>
+          </div>
+
+          <div class="flow-arrow">⇄</div>
+
+          <div class="flow-step" style="border-color: var(--accent-border);">
+            <span class="step-num" style="color: var(--accent-text);">Capa 3 • Base de Datos Central</span>
+            <h4>☁️ SQLite Cloud (14 Tablas)</h4>
+            <p style="margin-top:4px;">
+              • <strong>Fuente Única de Verdad:</strong> paridad dialectal 100% con el SQLite del teléfono.<br>
+              • <strong>3 Triggers nativos:</strong> stock de tanque al ordeñar/vender y baja por venta en canal.<br>
+              • <strong>Índice condicional:</strong> <code>uq_numero_id_activo</code> por finca para reciclar aretes tras beneficio.
+            </p>
+          </div>
+        </div>
+
+        <div class="card dark" style="padding: 12px 18px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+            <span style="font-size:13.5px; font-weight:700;">🔌 Conectividad Resiliente:</span>
+            <span style="font-size:12.5px; color:#CBD5E1;">
+              Servidor por defecto <code>https://fincacontrol.onrender.com</code> • Pool de conexiones hacia <code>fincacontrol.sqlite</code> • Monitor automático de cola al detectar red.
+            </span>
+          </div>
+        </div>
+      </div>
+
+      <footer class="slide-footer">
+        <span>FincaControl • Arquitectura Técnica</span>
+        <span>Diapositiva 3 de 16</span>
+      </footer>
+    </section>
+
+    <!-- ======================================================================
+         DIAPOSITIVA 4: ONBOARDING Y MODO DUAL (NUBE VS SOLO LOCAL)
+         ====================================================================== -->
+    <section class="slide" data-title="Onboarding y Modo Dual (Nube vs Local)" data-notes="Al abrir la app por primera vez, el productor elige de inmediato si desea trabajar conectado a la nube o iniciar en Modo Solo Local sin cuenta ni internet. Si empieza en local, puede respaldar toda su finca en la nube más adelante con un toque desde la píldora superior.">
+      <header class="slide-header">
+        <div>
+          <span class="slide-kicker">Arranque de la Aplicación</span>
+          <h2 class="slide-title">Onboarding en Primera Apertura: Modo Nube vs. Solo Local</h2>
+          <p class="slide-subtitle">Flujo guiado en <code>OnboardingSetupScreen</code> sin fricciones ni configuraciones técnicas expuestas</p>
+        </div>
+        <span class="slide-num-pill">04 / 16</span>
+      </header>
+
+      <div class="slide-body">
+        <div class="grid-2">
+          <div class="card tank">
+            <h3>☁️ Camino A: Modo Nube (3 Pasos)</h3>
+            <ul class="clean">
+              <li><strong>Paso 1 — Elección:</strong> selecciona <em>Conectar a la Nube (SQLite Cloud)</em>.</li>
+              <li><strong>Paso 2 — Cuenta Única Verificada:</strong> registra nombre, cargo y valida en vivo la disponibilidad de <code>@usuario</code> vía <code>GET /auth/disponible</code> (impide sobrescribir otras fincas).</li>
+              <li><strong>Paso 3 — Datos de la Finca:</strong> nombre del hato, hierro oficial, propósito, capacidad del tanque y precios de leche/carne.</li>
+              <li><strong>Resultado:</strong> genera un <code>id_finca</code> aislado en SQLite Cloud, emite JWT + Refresh Token y descarga la caché inicial.</li>
+            </ul>
+          </div>
+
+          <div class="card accent">
+            <h3>📱 Camino B: Modo Solo Local (2 Pasos)</h3>
+            <ul class="clean">
+              <li><strong>Paso 1 — Elección sin Internet:</strong> selecciona <em>Usar en Modo Local (Sin Cuenta)</em>.</li>
+              <li><strong>Paso 2 — Solo Datos de Finca:</strong> entra directo a operar sin pedir contraseña ni mostrar banners molestos.</li>
+              <li><strong>Trabajo 100% funcional:</strong> puede registrar animales, ordeños, pesajes, tratamientos y partos en el teléfono.</li>
+              <li><strong>Transición posterior (<code>ActivarNubeSheet</code>):</strong> al tocar la píldora <code>Solo Local</code> en la barra superior, crea su cuenta única y sube automáticamente todo el historial local en orden <code>FIFO</code>.</li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="card" style="padding: 11px 16px;">
+          <p><strong>🔒 Inicio de Sesión (<code>LoginScreen</code>):</strong> soporta autenticación Online contra FastAPI y autenticación Offline verificando el hash local <code>PBKDF2-HMAC-SHA256</code> cuando el trabajador inicia turno sin cobertura celular.</p>
+        </div>
+      </div>
+
+      <footer class="slide-footer">
+        <span>FincaControl • Onboarding y Arranque</span>
+        <span>Diapositiva 4 de 16</span>
+      </footer>
+    </section>
+
+    <!-- ======================================================================
+         DIAPOSITIVA 5: EXPERIENCIA DUAL POR ROL (PROPUESTA A)
+         ====================================================================== -->
+    <section class="slide" data-title="Experiencia Dual por Rol (Propuesta A)" data-notes="Una sola aplicación se adapta automáticamente según el rol autenticado. El Administrador accede a las 10 vistas gerenciales y comerciales; el Trabajador u Operador entra a una Terminal de Carga con botones grandes y buscador rápido en corral, quedando bloqueado por seguridad RBAC en backend y frontend.">
+      <header class="slide-header">
+        <div>
+          <span class="slide-kicker">Seguridad RBAC • Propuesta A</span>
+          <h2 class="slide-title">Una Misma App, Dos Experiencias Adaptadas al Rol</h2>
+          <p class="slide-subtitle">Navegación móvil nativa con barra inferior (<code>NavigationBar</code>) y panel lateral (<code>Drawer</code>) sin textos teóricos</p>
+        </div>
+        <span class="slide-num-pill">05 / 16</span>
+      </header>
+
+      <div class="slide-body">
+        <div class="grid-2">
+          <div class="card primary">
+            <h3>👨‍💼 Rol: ADMINISTRADOR (10 Vistas Completas)</h3>
+            <p>Control gerencial, comercial, financiero y configuración maestra de la finca:</p>
+            <ul class="clean">
+              <li><strong>Inicio Admin:</strong> 4 KPIs ejecutivos (Tanque, Rebaño, Retiros, Utilidad), semáforo de alertas prioritarias y accesos directos.</li>
+              <li><strong>Gobierno y Altas:</strong> Configuración de finca, Usuarios/Roles, alta manual de animales y creación de razas.</li>
+              <li><strong>Operación Comercial y Auditoría:</strong> Venta de leche del tanque, Venta en canal, <strong>Caja y Costos</strong> y <strong>Auditoría Inmutable</strong>.</li>
+              <li><strong>Supervisión de Campo:</strong> también puede ejecutar cualquier faena diaria (ordeño, pesaje, sanidad, reproducción).</li>
+            </ul>
+          </div>
+
+          <div class="card accent">
+            <h3>👷 Rol: OPERADOR / Trabajador (6 Vistas Tácticas)</h3>
+            <p>Interfaz simplificada para faena rápida bajo sol en vaquera, manga y potreros:</p>
+            <ul class="clean">
+              <li><strong>Terminal de Carga en Campo:</strong> 4 tarjetas táctiles grandes (<em>Ordeño</em>, <em>Pesaje</em>, <em>Sanidad</em>, <em>Reproducción</em>).</li>
+              <li><strong>Buscador Instantáneo de Corral (O(1)):</strong> filtra por arete, alias, hierro o chips (<em>Paridas, En Retiro, Preñadas, Machos, Crías</em>) y abre la Hoja de Vida sin internet.</li>
+              <li><strong>Monitor de Cola Offline:</strong> badge visible con operaciones pendientes por sincronizar.</li>
+              <li><strong>Bloqueo Estricto RBAC (<code>HTTP 403</code>):</strong> oculta finanzas, ventas, auditoría, configuración y altas manuales de ganado.</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+
+      <footer class="slide-footer">
+        <span>FincaControl • Control de Acceso Basado en Roles</span>
+        <span>Diapositiva 5 de 16</span>
+      </footer>
+    </section>
+
+    <!-- ======================================================================
+         DIAPOSITIVA 6: MÓDULO 1 — CONFIGURACIÓN Y USUARIOS
+         ====================================================================== -->
+    <section class="slide" data-title="Módulo 1: Configuración y Usuarios" data-notes="En el Módulo 1 el Administrador parametriza la finca (hierro oficial, tanque y precios de referencia) y administra a su personal. Un detalle clave es que los trabajadores nunca se eliminan físicamente: si un empleado se retira, se suspende lógicamente para conservar íntegra su trazabilidad en la bitácora.">
+      <header class="slide-header">
+        <div>
+          <span class="slide-kicker">Módulo 1 • Gobierno del Hato</span>
+          <h2 class="slide-title">Configuración de Finca y Gestión de Usuarios (<code>HU-21</code>)</h2>
+          <p class="slide-subtitle">Vistas exclusivas del Administrador: <code>ConfiguracionScreen</code> y <code>UsuariosScreen</code></p>
+        </div>
+        <span class="slide-num-pill">06 / 16</span>
+      </header>
+
+      <div class="slide-body">
+        <div class="grid-2">
+          <div class="card">
+            <h3>⚙️ Configuración de la Unidad de Producción</h3>
+            <ul class="clean">
+              <li><strong>Identidad Legal:</strong> nombre comercial de la finca, ubicación y <strong>Hierro Oficial predeterminado</strong> (se precarga al registrar animales y crías).</li>
+              <li><strong>Parámetros Comerciales:</strong> capacidad máxima del tanque de enfriamiento (<code>L</code>), precio referencial de leche (<code>$/L</code>) y de carne (<code>$/Kg</code>).</li>
+              <li><strong>Parámetros Zootécnicos:</strong> duración promedio de gestación (<code>283 días</code>) y días de antelación para alerta de secado (<code>60 días</code>).</li>
+              <li><strong>Soporte Híbrido:</strong> guarda en SQLite Cloud (<code>PUT /api/v1/configuracion</code>) o encola actualización en local si no hay señal.</li>
+            </ul>
+          </div>
+
+          <div class="card">
+            <h3>👥 Gestión de Trabajadores y Roles</h3>
+            <ul class="clean">
+              <li><strong>Alta de Personal:</strong> creación de cuentas <code>OPERADOR</code> o co-administrador con cédula/teléfono, usuario único y PIN inicial.</li>
+              <li><strong>Cargos Predefinidos:</strong> <em>Ordeñador (Vaquera)</em>, <em>Corralero / Pesador</em>, <em>Encargado Sanitario / Inseminador</em>, <em>Caporal</em> y <em>Médico Veterinario</em>.</li>
+              <li><strong>Restablecimiento de PIN:</strong> el Administrador puede cambiar la clave de cualquier trabajador desde el directorio.</li>
+              <li><strong>Suspensión Lógica (Sin <code>DELETE</code>):</strong> al suspender (<code>activo = 0</code>), se invalida su caché y acceso de inmediato manteniendo su autoría en todo el historial.</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+
+      <footer class="slide-footer">
+        <span>FincaControl • Módulo 1: Configuración y Personal</span>
+        <span>Diapositiva 6 de 16</span>
+      </footer>
+    </section>
+
+    <!-- ======================================================================
+         DIAPOSITIVA 7: MÓDULO 2 — CENSO BOVINO, GENEALOGÍA Y CANAL
+         ====================================================================== -->
+    <section class="slide" data-title="Módulo 2: Censo, Genealogía y Canal" data-notes="El Módulo 2 gestiona el inventario vivo del rebaño. Separa el número identificador individual del hierro legal de propiedad, permite registrar animales incluso sin nombre si la finca solo trabaja por número de arete, valida reglas fisiológicas venezolanas y libera el número identificador cuando una res se vende en canal.">
+      <header class="slide-header">
+        <div>
+          <span class="slide-kicker">Módulo 2 • Inventario Ganadero</span>
+          <h2 class="slide-title">Censo Bovino, Hoja de Vida y Beneficio en Canal</h2>
+          <p class="slide-subtitle">Vistas: <code>GanadoCensoScreen</code> (3 pestañas: Padrón, Registrar, Historial Canal) y <code>HojaVidaSheet</code></p>
+        </div>
+        <span class="slide-num-pill">07 / 16</span>
+      </header>
+
+      <div class="slide-body">
+        <div class="grid-3">
+          <div class="card">
+            <h3>🏷️ Identificación y Razas</h3>
+            <ul class="clean">
+              <li><strong>N° Identificador vs. Hierro:</strong> el arete/chapa es único entre activos; el hierro indica propiedad.</li>
+              <li><strong>Nombre/Alias opcional:</strong> permite registrar ejemplares solo por su número identificador.</li>
+              <li><strong>Catálogo extensible:</strong> 8 razas base más botón para crear cruces personalizados en sitio (ej. <em>Girolando F1</em>).</li>
+            </ul>
+          </div>
+
+          <div class="card primary">
+            <h3>🧬 Reglas y Hoja de Vida</h3>
+            <ul class="clean">
+              <li><strong>Estadios venezolanos:</strong> <em>Becerro/a, Maute/a, Novillo/a, Toro, Vaca parida, escotera, seca</em>.</li>
+              <li><strong>Bloqueo de preñez:</strong> <code>ReglasZootecnicas</code> impide marcar preñados a machos o crías; <em>Vaca seca/escotera</em> se normalizan preñadas.</li>
+              <li><strong>Hoja de Vida:</strong> muestra madre/padre <code>O(1)</code> e historial de ordeños, pesajes, sanidad y partos.</li>
+            </ul>
+          </div>
+
+          <div class="card accent">
+            <h3>🥩 Venta en Canal (Solo Admin)</h3>
+            <ul class="clean">
+              <li><strong>Bloqueo Sanitario:</strong> impide el beneficio si el animal tiene retiro de carne vigente (<code>HTTP 422</code>).</li>
+              <li><strong>Cálculo Automático:</strong> peso canal según <code>% rendimiento</code> y liquidación total (<code>peso vivo × $/kg</code>).</li>
+              <li><strong>Reciclaje de Arete:</strong> pasa a <code>Desincorporado / Canal</code>, <strong>libera su N° ID</strong> para nuevas crías y acredita ingreso en Caja.</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+
+      <footer class="slide-footer">
+        <span>FincaControl • Módulo 2: Censo y Canal</span>
+        <span>Diapositiva 7 de 16</span>
+      </footer>
+    </section>
+
+    <!-- ======================================================================
+         DIAPOSITIVA 8: MÓDULO 3A — ORDEÑO Y TANQUE DE LECHE
+         ====================================================================== -->
+    <section class="slide" data-title="Módulo 3A: Ordeño y Tanque de Leche" data-notes="En el Módulo 3A se controla toda la línea láctea. Se puede ordeñar vaca por vaca o usar la planilla rápida de lote para la jornada de Mañana o Tarde. Si una vaca tiene tratamiento médico vigente, la app desvía sus litros a Descarte automáticamente para proteger el tanque comercial.">
+      <header class="slide-header">
+        <div>
+          <span class="slide-kicker">Módulo 3A • Producción Láctea</span>
+          <h2 class="slide-title">Control de Ordeño Diario y Tanque de Enfriamiento</h2>
+          <p class="slide-subtitle">Vista: <code>OrdenoTanqueScreen</code> — Captura individual, planilla por lote, despacho e historial</p>
+        </div>
+        <span class="slide-num-pill">08 / 16</span>
+      </header>
+
+      <div class="slide-body">
+        <div class="grid-2-1">
+          <div class="card">
+            <h3>🥛 Captura en Vaquera (Individual y Planilla Lote)</h3>
+            <ul class="clean">
+              <li><strong>Turnos de Jornada:</strong> selección rápida entre ordeño de <strong>Mañana</strong> o <strong>Tarde</strong>.</li>
+              <li><strong>Planilla Rápida de Lote:</strong> lista hembras en producción (con filtro opcional a todas las hembras) para digitar litros en segundos y guardar en una sola acción.</li>
+              <li><strong>Control de Rango Inusual:</strong> solicita confirmación si un registro es <code>&lt; 0.5 L</code> o <code>&gt; 40.0 L</code> para prevenir errores de dedo.</li>
+              <li><strong>Semáforo de Inocuidad Automático:</strong> si la vaca está en <code>_retirosActivosSet</code>, la leche se marca <strong>Descarte</strong> (<code>es_descarte = 1</code>) y <strong>no suma al tanque</strong>.</li>
+            </ul>
+          </div>
+
+          <div class="card tank">
+            <h3>🚚 Despacho Comercial (Solo Admin)</h3>
+            <div class="kpi-big" style="margin: 6px 0;">Stock ⇄ Caja</div>
+            <ul class="clean">
+              <li><strong>Control de Stock Real:</strong> muestra litros disponibles vs. capacidad máxima del tanque.</li>
+              <li><strong>Prevención de Sobreventa:</strong> rechaza despachos mayores al saldo disponible en el tanque.</li>
+              <li><strong>Automatización SQL:</strong> el trigger <code>trg_cloud_descontar_leche_tanque</code> resta litros y se registra el ingreso en <code>Finanzas</code>.</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+
+      <footer class="slide-footer">
+        <span>FincaControl • Módulo 3A: Ordeño y Tanque</span>
+        <span>Diapositiva 8 de 16</span>
+      </footer>
+    </section>
+
+    <!-- ======================================================================
+         DIAPOSITIVA 9: MÓDULO 3B — PESAJE, CARNE Y GDP
+         ====================================================================== -->
+    <section class="slide" data-title="Módulo 3B: Pesaje en Manga y GDP" data-notes="En el Módulo 3B pesamos el ganado en la manga y el sistema calcula automáticamente la Ganancia Diaria de Peso comparando contra el pesaje anterior y los días transcurridos. Además emite alertas inteligentes cuando un becerro supera los 180 kilos para pasarlo a maute o un maute supera los 350 kilos para pasarlo a novillo.">
+      <header class="slide-header">
+        <div>
+          <span class="slide-kicker">Módulo 3B • Producción de Carne</span>
+          <h2 class="slide-title">Pesajes en Manga y Ganancia Diaria de Peso (<code>GDP</code>)</h2>
+          <p class="slide-subtitle">Vista: <code>PesajeCarneScreen</code> — Captura en báscula con cálculo automático de rendimiento ponderal</p>
+        </div>
+        <span class="slide-num-pill">09 / 16</span>
+      </header>
+
+      <div class="slide-body">
+        <div class="grid-2">
+          <div class="card">
+            <h3>⚖️ Flujo de Pesaje en Manga</h3>
+            <ul class="clean">
+              <li><strong>Selector con Peso Previo:</strong> muestra el último peso registrado en báscula de cada ejemplar.</li>
+              <li><strong>Validación de Coherencia:</strong> restringe capturas entre <code>10 kg</code> y <code>1,600 kg</code>.</li>
+              <li><strong>Cálculo Zootécnico de GDP:</strong><br>
+                <code>GDP = (Peso Nuevo − Peso Previo) / Días Transcurridos</code>.</li>
+              <li><strong>Actualización Directa:</strong> actualiza <code>peso_actual_kg</code> en el padrón activo (online u offline).</li>
+              <li><strong>Sugerencias de Cambio de Etapa:</strong>
+                <br>• <code>Becerro/a → Maute/a</code> al superar <code>180 kg</code>.
+                <br>• <code>Maute/a → Novillo/a</code> al superar <code>350 kg</code>.
+              </li>
+            </ul>
+          </div>
+
+          <div class="card" style="justify-content:center;">
+            <h3>📊 Semáforo de Desempeño Ponderal</h3>
+            <p style="margin-bottom:8px;">Clasificación automática generada tras cada sesión de pesaje:</p>
+            <div class="card primary" style="padding:11px 14px; box-shadow:none;">
+              <h3>🟢 Excelente (<code>GDP ≥ 0.60 kg/día</code>)</h3>
+              <p>Ganancia óptima de peso; lote con buena conversión alimenticia.</p>
+            </div>
+            <div class="card tank" style="padding:11px 14px; box-shadow:none;">
+              <h3>🔵 Normal (<code>0.30 – 0.59 kg/día</code>)</h3>
+              <p>Crecimiento estándar esperado en pastoreo de doble propósito.</p>
+            </div>
+            <div class="card accent" style="padding:11px 14px; box-shadow:none;">
+              <h3>🟠 Estancado (<code>GDP &lt; 0.30 kg/día</code>)</h3>
+              <p>Alerta temprana para revisar nutrición, pastura o carga parasitaria.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <footer class="slide-footer">
+        <span>FincaControl • Módulo 3B: Carne y Pesajes</span>
+        <span>Diapositiva 9 de 16</span>
+      </footer>
+    </section>
+
+    <!-- ======================================================================
+         DIAPOSITIVA 10: MÓDULO 4 — SANIDAD Y TIEMPOS DE RETIRO
+         ====================================================================== -->
+    <section class="slide" data-title="Módulo 4: Sanidad y Retiros" data-notes="El Módulo 4 es el guardián de la bioseguridad del hato. Incluye un vademécum con medicamentos frecuentes cuyos días de retiro de leche y carne se rellenan solos, y permite aplicar tratamientos a un animal o a todo un lote en segundos, activando al instante los bloqueos en Ordeño y Venta en Canal.">
+      <header class="slide-header">
+        <div>
+          <span class="slide-kicker">Módulo 4 • Bioseguridad e Inocuidad</span>
+          <h2 class="slide-title">Gestión Sanitaria, Vademécum INSAI y Tiempos de Retiro</h2>
+          <p class="slide-subtitle">Vista: <code>SanidadScreen</code> — Tratamientos individuales o masivos por lote con cuarentena en tiempo real</p>
+        </div>
+        <span class="slide-num-pill">10 / 16</span>
+      </header>
+
+      <div class="slide-body">
+        <div class="grid-2">
+          <div class="card">
+            <h3>🩺 Captura Rápida y Vademécum</h3>
+            <ul class="clean">
+              <li><strong>Presets del Vademécum:</strong> un toque precarga producto y días de retiro de leche/carne (ej. <em>Oxitetraciclina L.A.</em>, antiparasitarios, vacunación oficial <strong>INSAI</strong>, vitaminas).</li>
+              <li><strong>Aplicación Individual o por Lote:</strong> selección múltiple con atajos por grupo (ej. <em>Todas las vacas, Mautes/Novillos, Todo el rebaño</em>).</li>
+              <li><strong>Cálculo de Fechas Límite:</strong> calcula automáticamente <code>fecha_fin_retiro_leche</code> y <code>fecha_fin_retiro_carne</code>.</li>
+            </ul>
+          </div>
+
+          <div class="card danger">
+            <h3>🚨 Impacto Transversal en Tiempo Real</h3>
+            <p>Apenas se registra un tratamiento con días de retiro <code>&gt; 0</code>:</p>
+            <ul class="clean">
+              <li><strong>Memoria O(1):</strong> el animal entra de inmediato a <code>_retirosActivosSet</code> en el teléfono.</li>
+              <li><strong>Inicio Admin:</strong> incrementa el contador rojo de <em>Animales en Retiro Sanitario</em> y aparece en Alertas Prioritarias.</li>
+              <li><strong>Módulo Ordeño:</strong> desvía obligatoriamente la producción de la vaca a <strong>Descarte</strong>.</li>
+              <li><strong>Módulo Ganado / Canal:</strong> bloquea la liquidación a matadero hasta expirar la fecha de carencia cárnica.</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+
+      <footer class="slide-footer">
+        <span>FincaControl • Módulo 4: Sanidad y Retiros</span>
+        <span>Diapositiva 10 de 16</span>
+      </footer>
+    </section>
+
+    <!-- ======================================================================
+         DIAPOSITIVA 11: MÓDULO 5 — REPRODUCCIÓN, ENDOGAMIA Y PARTOS
+         ====================================================================== -->
+    <section class="slide" data-title="Módulo 5: Reproducción y Partos" data-notes="El Módulo 5 sigue todo el ciclo reproductivo de las hembras. Antes de aprobar una monta o inseminación verifica la genealogía para alertar riesgo de endogamia. Calcula automáticamente las fechas de secado y parto, y al registrar un nacimiento da de alta al becerro o becerra en el censo de forma automática incluso sin internet.">
+      <header class="slide-header">
+        <div>
+          <span class="slide-kicker">Módulo 5 • Ciclo Reproductivo</span>
+          <h2 class="slide-title">Reproducción, Alerta de Endogamia y Partos con Alta de Cría</h2>
+          <p class="slide-subtitle">Vista: <code>ReproduccionScreen</code> (3 pestañas: Registrar, Gestantes y Secado, Historial)</p>
+        </div>
+        <span class="slide-num-pill">11 / 16</span>
+      </header>
+
+      <div class="slide-body">
+        <div class="grid-3">
+          <div class="card danger">
+            <h3>🧬 Detector de Endogamia</h3>
+            <ul class="clean">
+              <li>Al seleccionar hembra y toro reproductor, cruza <code>numeroMadre</code> y <code>numeroPadre</code>.</li>
+              <li>Emite alerta preventiva ante cruces padre-hija, madre-hijo o hermanos antes de registrar la monta/inseminación.</li>
+            </ul>
+          </div>
+
+          <div class="card tank">
+            <h3>📅 Proyecciones Automáticas</h3>
+            <ul class="clean">
+              <li><strong>Parto Estimado:</strong> <code>Fecha + 283 días</code> (configurable).</li>
+              <li><strong>Alerta de Secado:</strong> <code>Parto - 60 días</code> para pasar la vaca a descanso mamario.</li>
+              <li><strong>Alerta de Maternidad:</strong> <code>Parto - 15 días</code> en la pestaña <em>Gestantes y Secado</em>.</li>
+            </ul>
+          </div>
+
+          <div class="card primary">
+            <h3>🐣 Transacción de Parto</h3>
+            <ul class="clean">
+              <li>Actualiza automáticamente a la madre a <strong>Vaca parida</strong> (<code>estaPrenada = false</code>).</li>
+              <li>Inscribe a la nueva cría (<strong>Becerro/a</strong>) vinculada a madre y padre en el censo activo (con o sin nombre).</li>
+              <li><strong>Resiliencia Offline:</strong> si choca el arete al sincronizar, asigna sufijo <code>-PEND</code> sin perder el nacimiento.</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+
+      <footer class="slide-footer">
+        <span>FincaControl • Módulo 5: Manejo Reproductivo</span>
+        <span>Diapositiva 11 de 16</span>
+      </footer>
+    </section>
+
+    <!-- ======================================================================
+         DIAPOSITIVA 12: MÓDULO 6 — FINANZAS, CAJA Y COSTO POR LITRO
+         ====================================================================== -->
+    <section class="slide" data-title="Módulo 6: Finanzas y Costo por Litro" data-notes="El Módulo 6 es exclusivo del Administrador y cierra la brecha financiera. Calcula directamente en SQL los ingresos, egresos, utilidad neta y el costo directo por litro de leche, integrando automáticamente cada venta de leche y de canal junto con los gastos operativos registrados en campo.">
+      <header class="slide-header">
+        <div>
+          <span class="slide-kicker">Módulo 6 • Contabilidad Operativa (Solo Admin)</span>
+          <h2 class="slide-title">Caja Simplificada, Egresos y Costo Directo por Litro</h2>
+          <p class="slide-subtitle">Vista: <code>FinanzasScreen</code> (3 pestañas: Resumen y Costo/L, Registrar Movimiento, Libro Contable)</p>
+        </div>
+        <span class="slide-num-pill">12 / 16</span>
+      </header>
+
+      <div class="slide-body">
+        <div class="grid-4">
+          <div class="card primary">
+            <h3>📈 Ingresos</h3>
+            <div class="kpi-big">$ USD</div>
+            <p>Suma ventas automáticas de leche y canal más ingresos manuales (ej. queso, crías).</p>
+          </div>
+          <div class="card danger">
+            <h3>📉 Egresos</h3>
+            <div class="kpi-big">$ USD</div>
+            <p>Alimento/sal, medicinas, jornales, combustible y mantenimiento.</p>
+          </div>
+          <div class="card tank">
+            <h3>💰 Utilidad Neta</h3>
+            <div class="kpi-big">Ing − Egr</div>
+            <p>Balance operativo en tiempo real reflejado también en Inicio Admin.</p>
+          </div>
+          <div class="card accent">
+            <h3>🥛 Costo / Litro</h3>
+            <div class="kpi-big">$/L</div>
+            <p><code>Total Egresos / Total Litros Producidos</code> calculado vía SQL.</p>
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <div class="card">
+            <h3>🧮 Registro Ágil con Calculadora</h3>
+            <p>El formulario permite ingresar monto directo o calcular automáticamente <code>Cantidad × Precio Unitario</code> por categoría, con selector de fecha y soporte de encolado FIFO si el Administrador está sin señal.</p>
+          </div>
+          <div class="card">
+            <h3>📒 Libro Contable Unificado y Filtrable</h3>
+            <p>Muestra en orden cronológico tanto los movimientos manuales como los asientos automáticos generados por despachos de leche y liquidaciones en canal, filtrables por <code>Todos / Ingresos / Egresos</code>.</p>
+          </div>
+        </div>
+      </div>
+
+      <footer class="slide-footer">
+        <span>FincaControl • Módulo 6: Finanzas y Costos</span>
+        <span>Diapositiva 12 de 16</span>
+      </footer>
+    </section>
+
+    <!-- ======================================================================
+         DIAPOSITIVA 13: MÓDULO 7 — AUDITORÍA INMUTABLE
+         ====================================================================== -->
+    <section class="slide" data-title="Módulo 7: Auditoría Inmutable" data-notes="Finalmente, el Módulo 7 brinda transparencia total al propietario mediante una bitácora inmutable de solo lectura. Cada acción de cualquier administrador o trabajador queda auditada con su rol, módulo, datos exactos, si se hizo en línea o sin señal, y la doble marca de tiempo de campo y servidor.">
+      <header class="slide-header">
+        <div>
+          <span class="slide-kicker">Módulo 7 • Trazabilidad Total (Solo Admin)</span>
+          <h2 class="slide-title">Historial Inmutable de Auditoría (<code>Append-Only</code>)</h2>
+          <p class="slide-subtitle">Vista: <code>AuditoriaScreen</code> — Bitácora protegida de solo lectura alimentada por <code>HISTORIAL_ACCIONES</code></p>
+        </div>
+        <span class="slide-num-pill">13 / 16</span>
+      </header>
+
+      <div class="slide-body">
+        <div class="grid-2-1">
+          <div class="card">
+            <h3>📜 ¿Qué registra automáticamente cada evento?</h3>
+            <table class="mini-table" style="margin-top:4px;">
+              <thead>
+                <tr>
+                  <th>Campo Auditado</th>
+                  <th>Valor y Propósito</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><strong>Usuario y Rol</strong></td>
+                  <td><code>id_usuario</code> + <code>rol_momento</code> (preservado aunque el trabajador sea suspendido después).</td>
+                </tr>
+                <tr>
+                  <td><strong>Módulo y Acción</strong></td>
+                  <td>Censo, Ordeño, Pesaje, Sanidad, Reproducción, Finanzas, Usuarios o Configuración.</td>
+                </tr>
+                <tr>
+                  <td><strong>Conectividad</strong></td>
+                  <td>Distingue <code>ONLINE_DIRECTO</code> vs. <code>OFFLINE_SINCRONIZADO</code>.</td>
+                </tr>
+                <tr>
+                  <td><strong>Doble Marca Temporal</strong></td>
+                  <td><code>fecha_hora_campo</code> (hora real en potrero) y <code>fecha_hora_servidor</code> (recepción en nube).</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="card tank">
+            <h3>🔍 Filtros y Blindaje</h3>
+            <ul class="clean">
+              <li><strong>Sin edición ni borrado:</strong> no existen botones ni endpoints de <code>UPDATE</code> o <code>DELETE</code> sobre <code>HISTORIAL_ACCIONES</code>.</li>
+              <li><strong>Filtros combinables:</strong> por <strong>Rol</strong> (Admin/Operador), <strong>Módulo</strong> y <strong>Origen de red</strong>.</li>
+              <li><strong>Buscador textual:</strong> localiza al instante por nombre del trabajador, acción o detalle JSON.</li>
+              <li><strong>Acceso exclusivo:</strong> protegido en backend con <code>require_admin</code> (<code>HTTP 403</code> a operadores).</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+
+      <footer class="slide-footer">
+        <span>FincaControl • Módulo 7: Auditoría Inmutable</span>
+        <span>Diapositiva 13 de 16</span>
+      </footer>
+    </section>
+
+    <!-- ======================================================================
+         DIAPOSITIVA 14: MOTOR OFFLINE FIFO Y SEGURIDAD MULTI-FINCA
+         ====================================================================== -->
+    <section class="slide" data-title="Motor Offline FIFO y Seguridad" data-notes="Detrás de todos los módulos corre nuestro motor de sincronización y seguridad. Cuando no hay red, las faenas entran en una cola FIFO local; al recuperar conectividad, se envían en lote con clave de idempotencia para jamás duplicar datos, rotando tokens seguros y aislando cada finca por id_finca.">
+      <header class="slide-header">
+        <div>
+          <span class="slide-kicker">Infraestructura Transversal</span>
+          <h2 class="slide-title">Sincronización Offline FIFO, Idempotencia y Seguridad</h2>
+          <p class="slide-subtitle">Cómo garantiza FincaControl consistencia absoluta entre el teléfono de campo y SQLite Cloud</p>
+        </div>
+        <span class="slide-num-pill">14 / 16</span>
+      </header>
+
+      <div class="slide-body">
+        <div class="flow-row">
+          <div class="flow-step">
+            <span class="step-num">Paso 1 • Sin Señal</span>
+            <h4>📝 Captura en Corral</h4>
+            <p>Valida contra <code>cache_padron_activo</code> y actualiza índices <code>O(1)</code> locales al instante.</p>
+          </div>
+          <div class="flow-arrow">→</div>
+          <div class="flow-step">
+            <span class="step-num">Paso 2 • Outbox</span>
+            <h4>📦 Cola <code>FIFO</code> SQLite</h4>
+            <p>Guarda JSON en <code>cola_envios_campo</code> con UUID único <code>clave_envio_origen</code> y hora real.</p>
+          </div>
+          <div class="flow-arrow">→</div>
+          <div class="flow-step">
+            <span class="step-num">Paso 3 • Reconexión</span>
+            <h4>📡 Push en Lote</h4>
+            <p>Envía operaciones en orden cronológico a <code>POST /api/v1/campo/sincronizar-lote</code>.</p>
+          </div>
+          <div class="flow-arrow">→</div>
+          <div class="flow-step">
+            <span class="step-num">Paso 4 • Cloud</span>
+            <h4>🔄 Delta-Sync</h4>
+            <p>Descarga solo cambios recientes con <code>?since=</code> y refresca la caché del móvil.</p>
+          </div>
+        </div>
+
+        <div class="grid-3">
+          <div class="card primary">
+            <h3>🏡 Aislamiento Multi-Finca</h3>
+            <p>Cada tabla de negocio filtra por <code>id_finca</code> y unicidad global de <code>@usuario</code>, garantizando que una finca jamás vea ganado o finanzas de otra.</p>
+          </div>
+          <div class="card tank">
+            <h3>🛡️ Cero Duplicados</h3>
+            <p>La restricción <code>clave_envio_origen UNIQUE</code> y transacciones atómicas impiden registros dobles si la red se corta durante la respuesta HTTP.</p>
+          </div>
+          <div class="card dark">
+            <h3>🔐 Criptografía Activa</h3>
+            <p><code>BCrypt</code> en servidor, <code>PBKDF2-HMAC-SHA256</code> offline en móvil, <code>flutter_secure_storage</code> y rotación automática de <code>Refresh Tokens</code>.</p>
+          </div>
+        </div>
+      </div>
+
+      <footer class="slide-footer">
+        <span>FincaControl • Sincronización y Ciberseguridad</span>
+        <span>Diapositiva 14 de 16</span>
+      </footer>
+    </section>
+
+    <!-- ======================================================================
+         DIAPOSITIVA 15: VALIDACIÓN DE USABILIDAD Y RESULTADOS QA
+         ====================================================================== -->
+    <section class="slide" data-title="Validación de Usabilidad y Pruebas QA" data-notes="El sistema fue validado en dos frentes complementarios: primero con 7 evaluadores en usabilidad logrando un 100% de aprobación y rediseñando la interfaz móvil; y luego con pruebas técnicas automatizadas en pytest y Flutter a resolución estrecha 360x800 con cero errores y cero desbordamientos.">
+      <header class="slide-header">
+        <div>
+          <span class="slide-kicker">Calidad Verificada</span>
+          <h2 class="slide-title">Resultados de Validación de Usabilidad y Pruebas QA</h2>
+          <p class="slide-subtitle">Evidencia cuantitativa registrada en evaluación con pares y suites automatizadas</p>
+        </div>
+        <span class="slide-num-pill">15 / 16</span>
+      </header>
+
+      <div class="slide-body">
+        <div class="grid-3">
+          <div class="card primary">
+            <h3>🧑‍💻 Usabilidad (<code>N = 7</code>)</h3>
+            <div class="kpi-big">100% Aprobado</div>
+            <ul class="clean" style="margin-top:4px;">
+              <li><strong>42 / 42 misiones prácticas</strong> completadas (0 abandonos).</li>
+              <li><strong>4.13 / 5.00</strong> promedio global Likert (<code>82.5%</code>).</li>
+              <li><strong>4.86</strong> en visibilidad de red/cola y <strong>4.57</strong> en inocuidad sanitaria.</li>
+              <li>Motivó el rediseño a <code>Drawer + BottomNav</code> y UI sin texto denso.</li>
+            </ul>
+          </div>
+
+          <div class="card tank">
+            <h3>🐍 QA Backend (<code>pytest</code>)</h3>
+            <div class="kpi-big">9 / 9 PASS</div>
+            <ul class="clean" style="margin-top:4px;">
+              <li>Aislamiento estricto <strong>Multi-Finca</strong> y migración legacy sin pérdida.</li>
+              <li>Rotación de <strong>Refresh Tokens</strong> y bloqueo RBAC (<code>403</code>) + invalidación TTL.</li>
+              <li>Atomicidad en ventas, sobreventa rechazada (<code>422</code>) e idempotencia (0 duplicados).</li>
+              <li>Validación ISO, límites y <code>delta-sync (?since=)</code>.</li>
+            </ul>
+          </div>
+
+          <div class="card accent">
+            <h3>📱 QA Flutter (<code>360×800</code>)</h3>
+            <div class="kpi-big">13 / 13 PASS</div>
+            <ul class="clean" style="margin-top:4px;">
+              <li><strong>0 errores y 0 warnings</strong> en <code>flutter analyze</code>.</li>
+              <li>Recorrido automatizado de las <strong>10 vistas Admin</strong> y <strong>6 vistas Operador</strong> en pantalla estrecha con <strong>0 overflows</strong>.</li>
+              <li>Cobertura de Modo Local → Nube, animal sin nombre, retiros, GDP, partos y Finanzas.</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+
+      <footer class="slide-footer">
+        <span>FincaControl • Aseguramiento de Calidad (QA)</span>
+        <span>Diapositiva 15 de 16</span>
+      </footer>
+    </section>
+
+    <!-- ======================================================================
+         DIAPOSITIVA 16: CONCLUSIONES Y DEMOSTRACIÓN
+         ====================================================================== -->
+    <section class="slide cover" data-title="Conclusiones y Demostración" data-notes="En conclusión, FincaControl cumple el 100% de sus 7 módulos, opera en Android conectado a SQLite Cloud vía Render y protege la operación ganadera tanto online como sin cobertura. Quedamos atentos a sus preguntas y listos para la demostración en vivo.">
+      <div class="badge-row" style="z-index:2;">
+        <span class="badge glass">✅ 7 Módulos Completados</span>
+        <span class="badge glass">🌐 API Activa en Render</span>
+        <span class="badge glass">📦 APK Android Compilado</span>
+      </div>
+
+      <div class="cover-grid" style="grid-template-columns: 1.2fr 1fr;">
+        <div>
+          <span style="font-size: 13px; font-weight: 800; letter-spacing: 1px; text-transform: uppercase; color: #86EFAC;">
+            Cierre del Proyecto
+          </span>
+          <h2 style="font-size: 42px; font-weight: 800; letter-spacing: -1px; line-height: 1.1; margin: 10px 0 14px 0;">
+            Conclusiones y Listo para Producción
+          </h2>
+          <ul style="list-style:none; display:flex; flex-direction:column; gap:10px; font-size:15.5px; color:#ECFDF5;">
+            <li>✔ <strong>MVP 100% funcional:</strong> Configuración, Censo, Leche, Carne/GDP, Sanidad, Reproducción, Finanzas y Auditoría integrados de punta a punta.</li>
+            <li>✔ <strong>Adaptado al campo real:</strong> inicia en Modo Local o Nube, opera sin internet con cola FIFO y previene errores sanitarios y contables.</li>
+            <li>✔ <strong>Calidad respaldada:</strong> validado por evaluadores reales y protegido con pruebas automatizadas en backend y móvil.</li>
+          </ul>
+        </div>
+
+        <div class="cover-logo-box" style="padding: 28px; gap: 12px;">
+          <div style="font-size: 44px;">🐄🥛⚖️</div>
+          <div style="font-size: 22px; font-weight: 800; color: #FFFFFF;">¡Muchas Gracias!</div>
+          <p style="font-size: 14px; color: #DCFCE7; line-height: 1.45;">
+            Espacio para <strong>Demostración en Vivo</strong><br>y Preguntas del Jurado / Equipo
+          </p>
+          <div style="margin-top:6px; padding-top:12px; border-top:1px solid rgba(255,255,255,0.22); width:100%; font-size:13px; color:#FFFFFF; font-weight:700;">
+            Johan Maldonado • José Chacón<br>
+            <span style="font-weight:500; color:#86EFAC;">FincaControl • Diciembre 2026</span>
+          </div>
+        </div>
+      </div>
+
+      <footer class="slide-footer">
+        <span>FincaControl • Fin de la Presentación</span>
+        <span>Presiona Inicio (Home) para reiniciar o 🖨️ PDF para exportar</span>
+      </footer>
+    </section>
+
+  </main>
+
+  <!-- Panel de Notas del Expositor -->
+  <aside class="notes-drawer" id="notesDrawer" aria-live="polite">
+    <div class="notes-header">
+      <span>📝 Notas del Expositor</span>
+      <button type="button" class="ctrl-btn" style="padding:3px 9px; font-size:11px;" id="closeNotesBtn">Cerrar (N)</button>
+    </div>
+    <div class="notes-body" id="notesBody"></div>
+  </aside>
+
+  <!-- Barra de Controles Inferiores -->
+  <nav class="controls-bar" aria-label="Controles de presentación">
+    <div class="ctrl-group">
+      <button type="button" class="ctrl-btn" id="prevBtn" title="Diapositiva anterior (←)">← Anterior</button>
+      <span class="slide-counter" id="slideCounter">Diapositiva 1 / 16</span>
+      <button type="button" class="ctrl-btn primary" id="nextBtn" title="Siguiente diapositiva (→ o Espacio)">Siguiente →</button>
+    </div>
+
+    <div class="ctrl-group">
+      <button type="button" class="ctrl-btn" id="indexBtn" title="Abrir índice de diapositivas (G)">☰ Índice <span class="hide-sm">(G)</span></button>
+      <button type="button" class="ctrl-btn" id="notesBtn" title="Mostrar u ocultar notas (N)">📝 Notas <span class="hide-sm">(N)</span></button>
+      <button type="button" class="ctrl-btn hide-sm" id="fullscreenBtn" title="Pantalla completa (F)">⛶ Pantalla completa</button>
+      <button type="button" class="ctrl-btn" id="printBtn" title="Imprimir o guardar como PDF">🖨️ PDF</button>
+    </div>
+  </nav>
+
+  <!-- Modal nativo de Índice -->
+  <dialog class="index-dialog" id="indexDialog">
+    <div class="dialog-head">
+      <div>
+        <h3 style="font-size:18px; font-weight:800;">📑 Índice de Diapositivas — FincaControl</h3>
+        <p style="font-size:12.5px; color:var(--text-muted);">Haz clic en cualquier diapositiva para ir directamente a ella</p>
+      </div>
+      <button type="button" class="ctrl-btn" style="background:var(--subtle); color:var(--text-main); border-color:var(--border);" id="closeIndexBtn">✕ Cerrar (Esc)</button>
+    </div>
+    <div class="index-grid" id="indexGrid"></div>
+  </dialog>
+
+  <script>
+    (function () {
+      const slides = Array.from(document.querySelectorAll('.slide'));
+      const total = slides.length;
+      const progressFill = document.getElementById('progressFill');
+      const slideCounter = document.getElementById('slideCounter');
+      const prevBtn = document.getElementById('prevBtn');
+      const nextBtn = document.getElementById('nextBtn');
+      const indexBtn = document.getElementById('indexBtn');
+      const notesBtn = document.getElementById('notesBtn');
+      const fullscreenBtn = document.getElementById('fullscreenBtn');
+      const printBtn = document.getElementById('printBtn');
+      const notesDrawer = document.getElementById('notesDrawer');
+      const notesBody = document.getElementById('notesBody');
+      const closeNotesBtn = document.getElementById('closeNotesBtn');
+      const indexDialog = document.getElementById('indexDialog');
+      const indexGrid = document.getElementById('indexGrid');
+      const closeIndexBtn = document.getElementById('closeIndexBtn');
+      const deckStage = document.getElementById('deckStage');
+
+      let currentIndex = 0;
+
+      function buildIndex() {
+        indexGrid.innerHTML = '';
+        slides.forEach((slide, idx) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'index-item' + (idx === currentIndex ? ' current' : '');
+          const title = slide.dataset.title || ('Diapositiva ' + (idx + 1));
+          btn.innerHTML = '<div class="num">DIAPOSITIVA ' + String(idx + 1).padStart(2, '0') + '</div><div class="ttl">' + title + '</div>';
+          btn.addEventListener('click', () => {
+            goTo(idx);
+            if (indexDialog.open) indexDialog.close();
+          });
+          indexGrid.appendChild(btn);
+        });
+      }
+
+      function goTo(index, updateHash = true) {
+        const clamped = Math.max(0, Math.min(total - 1, index));
+        slides[currentIndex].classList.remove('active');
+        currentIndex = clamped;
+        slides[currentIndex].classList.add('active');
+
+        const pct = ((currentIndex + 1) / total) * 100;
+        progressFill.style.width = pct + '%';
+        slideCounter.textContent = 'Diapositiva ' + (currentIndex + 1) + ' / ' + total;
+        prevBtn.disabled = currentIndex === 0;
+        nextBtn.disabled = currentIndex === total - 1;
+        notesBody.textContent = slides[currentIndex].dataset.notes || 'Sin notas para esta diapositiva.';
+
+        if (updateHash) {
+          history.replaceState(null, '', '#slide-' + (currentIndex + 1));
+        }
+        buildIndex();
+      }
+
+      function readHash() {
+        const m = window.location.hash.match(/^#slide-(\d+)$/);
+        if (m) {
+          const num = parseInt(m[1], 10);
+          if (!Number.isNaN(num) && num >= 1 && num <= total) {
+            return num - 1;
+          }
+        }
+        return 0;
+      }
+
+      function toggleNotes() {
+        notesDrawer.classList.toggle('open');
+      }
+
+      function toggleFullscreen() {
+        if (!document.fullscreenElement) {
+          document.documentElement.requestFullscreen?.().catch(() => {});
+        } else {
+          document.exitFullscreen?.().catch(() => {});
+        }
+      }
+
+      prevBtn.addEventListener('click', () => goTo(currentIndex - 1));
+      nextBtn.addEventListener('click', () => goTo(currentIndex + 1));
+      notesBtn.addEventListener('click', toggleNotes);
+      closeNotesBtn.addEventListener('click', toggleNotes);
+      fullscreenBtn.addEventListener('click', toggleFullscreen);
+      printBtn.addEventListener('click', () => window.print());
+
+      indexBtn.addEventListener('click', () => {
+        buildIndex();
+        if (typeof indexDialog.showModal === 'function') {
+          indexDialog.showModal();
+        }
+      });
+      closeIndexBtn.addEventListener('click', () => indexDialog.close());
+      indexDialog.addEventListener('click', (e) => {
+        if (e.target === indexDialog) indexDialog.close();
+      });
+
+      document.addEventListener('keydown', (e) => {
+        if (e.metaKey || e.ctrlKey || e.altKey) return;
+        const k = e.key;
+        if (indexDialog.open) {
+          if (k.toLowerCase() === 'g') {
+            e.preventDefault();
+            indexDialog.close();
+          }
+          return;
+        }
+        if (k === 'ArrowRight' || k === 'PageDown' || k === ' ') {
+          e.preventDefault();
+          goTo(currentIndex + 1);
+        } else if (k === 'ArrowLeft' || k === 'PageUp') {
+          e.preventDefault();
+          goTo(currentIndex - 1);
+        } else if (k === 'Home') {
+          e.preventDefault();
+          goTo(0);
+        } else if (k === 'End') {
+          e.preventDefault();
+          goTo(total - 1);
+        } else if (k.toLowerCase() === 'n') {
+          e.preventDefault();
+          toggleNotes();
+        } else if (k.toLowerCase() === 'g') {
+          e.preventDefault();
+          buildIndex();
+          indexDialog.showModal();
+        } else if (k.toLowerCase() === 'f') {
+          e.preventDefault();
+          toggleFullscreen();
+        }
+      });
+
+      // Soporte táctil (swipe)
+      let touchStartX = null;
+      deckStage.addEventListener('touchstart', (e) => {
+        touchStartX = e.changedTouches[0]?.clientX ?? null;
+      }, { passive: true });
+      deckStage.addEventListener('touchend', (e) => {
+        if (touchStartX === null) return;
+        const dx = (e.changedTouches[0]?.clientX ?? touchStartX) - touchStartX;
+        if (Math.abs(dx) > 50) {
+          goTo(dx < 0 ? currentIndex + 1 : currentIndex - 1);
+        }
+        touchStartX = null;
+      }, { passive: true });
+
+      window.addEventListener('hashchange', () => goTo(readHash(), false));
+      goTo(readHash(), false);
+    })();
+  </script>
+</body>
+</html>
