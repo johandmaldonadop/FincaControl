@@ -57,9 +57,11 @@ CREATE TABLE IF NOT EXISTS ANIMALES (
     id_finca TEXT NOT NULL DEFAULT 'finca-01',
     numero_identificador TEXT NOT NULL,
     hierro TEXT NOT NULL,
-    nombre_alias TEXT NOT NULL,
+    nombre_alias TEXT NOT NULL DEFAULT '',
     sexo TEXT NOT NULL CHECK (sexo IN ('Hembra', 'Macho')),
+    fecha_nacimiento TEXT,
     id_raza TEXT NOT NULL REFERENCES CATALOGO_RAZAS(id_raza),
+    id_lote TEXT,
     proposito TEXT NOT NULL CHECK (proposito IN ('Doble Propósito', 'Leche', 'Carne / Ceba')),
     condicion_fisiologica TEXT NOT NULL CHECK (
         condicion_fisiologica IN (
@@ -69,6 +71,11 @@ CREATE TABLE IF NOT EXISTS ANIMALES (
         )
     ),
     esta_prenada INTEGER NOT NULL DEFAULT 0 CHECK (esta_prenada IN (0, 1)),
+    fecha_ultimo_servicio TEXT,
+    tipo_servicio_actual TEXT,
+    id_padrote_actual TEXT REFERENCES ANIMALES(id_animal),
+    id_toro_inseminacion_actual TEXT,
+    fecha_ultimo_parto TEXT,
     id_madre TEXT REFERENCES ANIMALES(id_animal),
     id_padre TEXT REFERENCES ANIMALES(id_animal),
     peso_actual_kg REAL NOT NULL CHECK (peso_actual_kg > 0),
@@ -78,6 +85,36 @@ CREATE TABLE IF NOT EXISTS ANIMALES (
     creado_en INTEGER NOT NULL,
     actualizado_en INTEGER NOT NULL
 );
+
+-- 15. LOTES (Ubicación física de ganado y conteo por lote aislado por id_finca)
+CREATE TABLE IF NOT EXISTS LOTES (
+    id_lote TEXT PRIMARY KEY,
+    id_finca TEXT NOT NULL DEFAULT 'finca-01',
+    nombre_lote TEXT NOT NULL,
+    tipo_lote TEXT NOT NULL DEFAULT 'General',
+    descripcion TEXT,
+    activo INTEGER NOT NULL DEFAULT 1 CHECK (activo IN (0, 1)),
+    creado_en INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_lotes_finca
+    ON LOTES(id_finca, activo);
+
+-- 16. TOROS_INSEMINACION (Catálogo de toros / pajuelas de IA aislado por id_finca)
+CREATE TABLE IF NOT EXISTS TOROS_INSEMINACION (
+    id_toro_ia TEXT PRIMARY KEY,
+    id_finca TEXT NOT NULL DEFAULT 'finca-01',
+    codigo_pajuela TEXT NOT NULL,
+    nombre_toro TEXT NOT NULL,
+    raza TEXT NOT NULL,
+    procedencia TEXT,
+    dosis_disponibles INTEGER,
+    activo INTEGER NOT NULL DEFAULT 1 CHECK (activo IN (0, 1)),
+    creado_en INTEGER NOT NULL
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS uq_toro_ia_finca_codigo
+    ON TOROS_INSEMINACION(id_finca, LOWER(codigo_pajuela));
 
 CREATE UNIQUE INDEX IF NOT EXISTS uq_numero_id_activo
     ON ANIMALES(id_finca, numero_identificador)
@@ -226,7 +263,9 @@ CREATE TABLE IF NOT EXISTS EVENTOS_REPRODUCTIVOS (
     tipo_evento TEXT NOT NULL CHECK (
         tipo_evento IN ('Celo', 'Inseminación / Monta', 'Diagnóstico Preñez', 'Secado', 'Parto', 'Aborto')
     ),
+    tipo_servicio TEXT,
     id_macho TEXT REFERENCES ANIMALES(id_animal),
+    id_toro_inseminacion TEXT REFERENCES TOROS_INSEMINACION(id_toro_ia),
     fecha_evento TEXT NOT NULL,
     resultado TEXT NOT NULL,
     fecha_estimada_parto TEXT,

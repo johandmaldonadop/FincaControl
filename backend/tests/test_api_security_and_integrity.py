@@ -437,7 +437,7 @@ def test_validacion_iso_paginacion_health_y_delta_sync(client: TestClient):
     r_health = client.get("/api/v1/health")
     assert r_health.status_code == 200
     assert r_health.json()["status"] == "ok"
-    assert r_health.json()["tablas_activas"] == 14
+    assert r_health.json()["tablas_activas"] == 16
 
     r_bad_date = client.post(
         "/api/v1/campo/pesajes",
@@ -782,3 +782,214 @@ def test_migracion_legacy_monofinca_a_multifinca_sin_perdida_datos(tmp_path, mon
         assert tc.get("/api/v1/configuracion", headers=h_leg).json()["configuracion"]["nombre_finca"] == "Hato Legacy"
     close_pool()
     invalidate_user_cache()
+
+
+def test_rev4_lotes_toros_ia_prenez_inicial_y_promocion_por_peso(client: TestClient):
+    from datetime import date, timedelta
+
+    boot = _bootstrap_admin(client)
+    h_admin = {"Authorization": f"Bearer {boot['token']}"}
+
+    # 1. Crear Lote / Potrero y verificar conteo inicial
+    r_lote = client.post(
+        "/api/v1/lotes",
+        headers=h_admin,
+        json={"nombre_lote": "Potrero Maternidad", "tipo_lote": "Maternidad", "descripcion": "Sector Norte"},
+    )
+    assert r_lote.status_code == 201, r_lote.text
+    id_lote = r_lote.json()["lote"]["id_lote"]
+    r_lote_dup = client.post(
+        "/api/v1/lotes",
+        headers=h_admin,
+        json={"nombre_lote": "Potrero Maternidad"},
+    )
+    assert r_lote_dup.status_code == 201
+    assert r_lote_dup.json()["lote"]["id_lote"] == id_lote
+
+    # 2. Crear Toro de Inseminación Artificial (pajuela) y verificar unicidad de código
+    r_toro_ia = client.post(
+        "/api/v1/toros-inseminacion",
+        headers=h_admin,
+        json={
+            "nombre_toro": "Sultán IA 700",
+            "codigo_pajuela": "BR-700-IA",
+            "raza": "Brahman",
+            "procedencia": "ABS Venezuela",
+        },
+    )
+    assert r_toro_ia.status_code == 201, r_toro_ia.text
+    id_toro_ia = r_toro_ia.json()["toro_inseminacion"]["id_toro_ia"]
+    assert client.post(
+        "/api/v1/toros-inseminacion",
+        headers=h_admin,
+        json={"nombre_toro": "Duplicado", "codigo_pajuela": "br-700-ia", "raza": "Brahman"},
+    ).status_code == 409
+
+    # 3. Registrar vaca preñada con alias legacy 'Vaca seca' -> normaliza a 'Vaca escotera'
+    #    y fecha de salto hace 250 días -> por_parir_240 == True + evento reproductivo inicial automático
+    fecha_salto = (date.today() - timedelta(days=250)).isoformat()
+    r_vaca = client.post(
+        "/api/v1/animales",
+        headers=h_admin,
+        json={
+            "numero_identificador": "801",
+            "sexo": "Hembra",
+            "fecha_nacimiento": "2021-04-15",
+            "id_raza": "raz-carora",
+            "id_lote": id_lote,
+            "condicion_fisiologica": "Vaca seca",
+            "esta_prenada": True,
+            "fecha_ultimo_servicio": fecha_salto,
+            "tipo_servicio_actual": "Inseminación Artificial",
+            "id_toro_inseminacion_actual": id_toro_ia,
+            "peso_actual_kg": 480.0,
+        },
+    )
+    assert r_vaca.status_code == 201, r_vaca.text
+    id_vaca = r_vaca.json()["id_animal"]
+    assert r_vaca.json()["condicion_fisiologica"] == "Vaca escotera"
+
+    # Verificar que lote cuenta 1 animal y los campos calculados de gestación (> 240 días)
+    lotes = client.get("/api/v1/lotes", headers=h_admin).json()["lotes"]
+    assert lotes[0]["cantidad_animales"] == 1
+
+    animales = client.get("/api/v1/animales", headers=h_admin).json()["animales"]
+    v801 = next(a for a in animales if a["id_animal"] == id_vaca)
+    assert v801["condicion_fisiologica"] == "Vaca escotera"
+    assert v801["fecha_nacimiento"] == "2021-04-15"
+    assert v801["nombre_lote"] == "Potrero Maternidad"
+    assert v801["dias_prenez"] >= 250
+    assert v801["por_parir_240"] is True
+    assert v801["nombre_toro_ia_actual"] == "Sultán IA 700"
+    assert v801["disponible_para_ordeno"] is False
+
+    # Debe haberse creado automáticamente el evento reproductivo inicial en EVENTOS_REPRODUCTIVOS
+    repros = client.get("/api/v1/campo/reproduccion", headers=h_admin).json()["eventos_reproductivos"]
+    assert any(
+        r["id_hembra"] == id_vaca
+        and r["tipo_evento"] == "Inseminación / Monta"
+        and r["tipo_servicio"] == "Inseminación Artificial"
+        and r["id_toro_inseminacion"] == id_toro_ia
+        for r in repros
+    )
+
+    # 4. Registrar Parto de #801 -> madre pasa a Vaca parida con fecha_ultimo_parto y disponible_para_ordeno=True
+    #    cría hereda fecha_nacimiento y lote
+    hoy_iso = date.today().isoformat()
+    r_parto = client.post(
+        "/api/v1/campo/reproduccion",
+        headers=h_admin,
+        json={
+            "clave_envio_origen": "rev4-parto-801",
+            "numero_hembra": "801",
+            "tipo_evento": "Parto",
+            "fecha_evento": hoy_iso,
+            "resultado": "Parto normal",
+            "datos_cria": {
+                "numero_identificador": "802",
+                "sexo": "Hembra",
+                "id_raza": "raz-carora",
+                "peso_nacer_kg": 34.0,
+            },
+        },
+    )
+    assert r_parto.status_code == 201, r_parto.text
+    id_cria = r_parto.json()["id_cria_generada"]
+
+    animales2 = client.get("/api/v1/animales", headers=h_admin).json()["animales"]
+    madre_post = next(a for a in animales2 if a["id_animal"] == id_vaca)
+    cria_post = next(a for a in animales2 if a["id_animal"] == id_cria)
+    assert madre_post["condicion_fisiologica"] == "Vaca parida"
+    assert madre_post["fecha_ultimo_parto"] == hoy_iso
+    assert madre_post["dias_vacia_post_parto"] == 0
+    assert madre_post["disponible_para_ordeno"] is True
+    assert cria_post["fecha_nacimiento"] == hoy_iso
+    assert cria_post["id_lote"] == id_lote
+
+    # 5. Secado de #801 -> pasa a Vaca escotera (no Vaca seca)
+    r_sec = client.post(
+        "/api/v1/campo/reproduccion",
+        headers=h_admin,
+        json={
+            "clave_envio_origen": "rev4-secado-801",
+            "numero_hembra": "801",
+            "tipo_evento": "Secado",
+            "fecha_evento": hoy_iso,
+            "resultado": "Secado completado",
+        },
+    )
+    assert r_sec.status_code == 201, r_sec.text
+    assert r_sec.json()["condicion_madre_actualizada"] == "Vaca escotera"
+
+    # 6. Promoción automática por peso:
+    #    Becerra #802 (34 kg) -> 210 kg => Mauta -> 305 kg (> 300 kg) => Novilla
+    p1 = client.post(
+        "/api/v1/campo/pesajes",
+        headers=h_admin,
+        json={
+            "clave_envio_origen": "rev4-pes-1",
+            "numero_identificador": "802",
+            "fecha_pesaje": hoy_iso,
+            "peso_kg": 210.0,
+        },
+    )
+    assert p1.status_code == 201, p1.text
+    assert p1.json()["cambio_condicion"] is True
+    assert p1.json()["condicion_anterior"] == "Becerra"
+    assert p1.json()["condicion_actualizada"] == "Mauta"
+
+    p2 = client.post(
+        "/api/v1/campo/pesajes",
+        headers=h_admin,
+        json={
+            "clave_envio_origen": "rev4-pes-2",
+            "numero_identificador": "802",
+            "fecha_pesaje": hoy_iso,
+            "peso_kg": 305.0,
+        },
+    )
+    assert p2.status_code == 201, p2.text
+    assert p2.json()["cambio_condicion"] is True
+    assert p2.json()["condicion_anterior"] == "Mauta"
+    assert p2.json()["condicion_actualizada"] == "Novilla"
+
+    # Macho Becerro -> 460 kg => Toro; y reasignación de lote vía PATCH
+    r_macho = client.post(
+        "/api/v1/animales",
+        headers=h_admin,
+        json={
+            "numero_identificador": "803",
+            "sexo": "Macho",
+            "id_raza": "raz-carora",
+            "condicion_fisiologica": "Becerro",
+            "peso_actual_kg": 150.0,
+        },
+    )
+    assert r_macho.status_code == 201
+    id_macho = r_macho.json()["id_animal"]
+
+    p3 = client.post(
+        "/api/v1/campo/pesajes",
+        headers=h_admin,
+        json={
+            "clave_envio_origen": "rev4-pes-3",
+            "numero_identificador": "803",
+            "fecha_pesaje": hoy_iso,
+            "peso_kg": 460.0,
+        },
+    )
+    assert p3.status_code == 201
+    assert p3.json()["condicion_actualizada"] == "Toro"
+
+    r_move = client.patch(
+        f"/api/v1/animales/{id_macho}/lote",
+        headers=h_admin,
+        json={"id_lote": id_lote},
+    )
+    assert r_move.status_code == 200
+    assert r_move.json()["nombre_lote"] == "Potrero Maternidad"
+
+    # Padron activo incluye lotes y toros_inseminacion
+    padron = client.get("/api/v1/campo/padron-activo", headers=h_admin).json()
+    assert len(padron["lotes"]) == 1
+    assert len(padron["toros_inseminacion"]) == 1

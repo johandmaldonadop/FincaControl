@@ -48,6 +48,8 @@ class AppViewModel extends ChangeNotifier {
   // Datos vivos (funcionan tanto en línea como 100% en local)
   ConfiguracionFinca configuracion = ConfiguracionFinca.vaciaInicial();
   List<RazaBovina> razas = RazaBovina.catalogoBaseInicial();
+  List<LoteFinca> lotes = [];
+  List<ToroInseminacion> torosInseminacion = [];
   ResumenEjecutivoAdmin? resumenAdmin;
   List<UsuarioSistema> directorioUsuarios = [];
   List<VentaCanalRegistro> historialVentasCanal = [];
@@ -73,6 +75,7 @@ class AppViewModel extends ChangeNotifier {
   String filtroChipCorral = 'TODAS';
   String busquedaCenso = '';
   String filtroChipCenso = 'TODAS';
+  String? filtroLoteCenso;
 
   bool get requiereConfiguracionInicial => !onboardingCompletado;
   bool get sesionAutenticada => usuarioActual != null;
@@ -86,8 +89,43 @@ class AppViewModel extends ChangeNotifier {
   List<AnimalCache> get resultadosCorral =>
       repo.buscarEnCorral(busquedaCorral, filtroChip: filtroChipCorral);
 
-  List<AnimalCache> get resultadosCenso =>
-      repo.buscarEnCorral(busquedaCenso, filtroChip: filtroChipCenso);
+  List<AnimalCache> get resultadosCenso => repo.buscarEnCorral(
+        busquedaCenso,
+        filtroChip: filtroChipCenso,
+        filtroLoteId: filtroLoteCenso,
+      );
+
+  Map<String, int> get conteoPorCategoria {
+    final map = <String, int>{
+      for (final c in ReglasZootecnicas.todasLasCondiciones) c: 0,
+    };
+    for (final a in repo.listaPadronMemoria) {
+      final norm =
+          ReglasZootecnicas.normalizarCondicion(a.condicionFisiologica);
+      map[norm] = (map[norm] ?? 0) + 1;
+    }
+    return map;
+  }
+
+  int get totalDisponiblesParaOrdeno =>
+      repo.listaPadronMemoria.where((a) => a.disponibleParaOrdeno).length;
+
+  List<AnimalCache> get vacasPorParir240 =>
+      repo.listaPadronMemoria.where((a) => a.porParir240).toList()
+        ..sort((a, b) => (b.diasPrenez ?? 0).compareTo(a.diasPrenez ?? 0));
+
+  List<AnimalCache> get vacasVacias =>
+      repo.listaPadronMemoria.where((a) => a.esVacaVacia).toList()
+        ..sort(
+          (a, b) => (b.diasVaciaPostParto ?? -1)
+              .compareTo(a.diasVaciaPostParto ?? -1),
+        );
+
+  List<AnimalCache> get novillasVacias =>
+      repo.listaPadronMemoria.where((a) => a.esNovillaVacia).toList();
+
+  List<AnimalCache> get ganadoEscotero =>
+      repo.listaPadronMemoria.where((a) => a.esVacaEscotera).toList();
 
   @override
   void dispose() {
@@ -148,6 +186,8 @@ class AppViewModel extends ChangeNotifier {
   Future<void> cargarDatosLocalesInmediatos() async {
     configuracion = await repo.leerConfiguracionCacheada();
     razas = await repo.leerRazasCacheadas();
+    lotes = await repo.leerLotesCacheados();
+    torosInseminacion = await repo.leerTorosIaCacheados();
     final cuentas = await repo.leerCuentasLocales();
     directorioUsuarios = cuentas.map((c) => c.usuario).toList();
     historialSanidad = await repo.leerSanidadCacheada();
@@ -214,9 +254,12 @@ class AppViewModel extends ChangeNotifier {
       return;
     }
     try {
-      final (cfg, listaRazas) = await repo.sincronizarCacheDesdeServidor();
+      final (cfg, listaRazas, listaLotes, listaTorosIa) =
+          await repo.sincronizarCacheDesdeServidor();
       configuracion = cfg;
       razas = listaRazas;
+      lotes = listaLotes;
+      torosInseminacion = listaTorosIa;
 
       // MEJ-11: Paralelizar descargas independientes con Future.wait para reducir latencia WAN
       final baseResults = await Future.wait<dynamic>([
@@ -784,15 +827,86 @@ class AppViewModel extends ChangeNotifier {
     notifyListeners();
   }
 
+  void seleccionarLoteCenso(String? idLote) {
+    filtroLoteCenso = idLote;
+    notifyListeners();
+  }
+
+  Future<(LoteFinca, bool)> crearNuevoLote({
+    required String nombreLote,
+    String tipoLote = 'General',
+    String? descripcion,
+  }) async {
+    final (lote, sincronizadoYa) = await repo.crearLoteLocalYRemoto(
+      nombreLote: nombreLote,
+      tipoLote: tipoLote,
+      descripcion: descripcion,
+      permitirRed: _permitirRedOperativa,
+    );
+    enLinea = sincronizadoYa;
+    await cargarDatosLocalesInmediatos();
+    if (sincronizadoYa) {
+      await refrescarDatosDesdeServidorSilencioso();
+    }
+    return (lote, sincronizadoYa);
+  }
+
+  Future<bool> asignarLoteAnimal({
+    required AnimalCache animal,
+    LoteFinca? loteDestino,
+  }) async {
+    final sincronizadoYa = await repo.asignarLoteAnimalLocalYRemoto(
+      animal: animal,
+      loteDestino: loteDestino,
+      permitirRed: _permitirRedOperativa,
+    );
+    enLinea = sincronizadoYa;
+    await cargarDatosLocalesInmediatos();
+    if (sincronizadoYa) {
+      await refrescarDatosDesdeServidorSilencioso();
+    }
+    return sincronizadoYa;
+  }
+
+  Future<(ToroInseminacion, bool)> crearToroInseminacion({
+    required String codigoPajuela,
+    required String nombreToro,
+    required String raza,
+    String? procedencia,
+    int? dosisDisponibles,
+  }) async {
+    final (toro, sincronizadoYa) = await repo.crearToroIaLocalYRemoto(
+      codigoPajuela: codigoPajuela,
+      nombreToro: nombreToro,
+      raza: raza,
+      procedencia: procedencia,
+      dosisDisponibles: dosisDisponibles,
+      permitirRed: _permitirRedOperativa,
+    );
+    enLinea = sincronizadoYa;
+    await cargarDatosLocalesInmediatos();
+    if (sincronizadoYa) {
+      await refrescarDatosDesdeServidorSilencioso();
+    }
+    return (toro, sincronizadoYa);
+  }
+
   Future<(AnimalCache, bool)> registrarAnimalCenso({
     required String numeroIdentificador,
     required String hierro,
     required String nombreAlias,
     required String sexo,
+    String? fechaNacimiento,
     required RazaBovina raza,
+    LoteFinca? lote,
     required String proposito,
     required String condicionFisiologica,
     required bool estaPrenada,
+    String? fechaUltimoServicio,
+    String? tipoServicioActual,
+    AnimalCache? padroteServicio,
+    ToroInseminacion? toroInseminacion,
+    String? fechaUltimoParto,
     String? numeroMadre,
     String? numeroPadre,
     required double pesoActualKg,
@@ -802,10 +916,17 @@ class AppViewModel extends ChangeNotifier {
       hierro: hierro,
       nombreAlias: nombreAlias,
       sexo: sexo,
+      fechaNacimiento: fechaNacimiento,
       raza: raza,
+      lote: lote,
       proposito: proposito,
       condicionFisiologica: condicionFisiologica,
       estaPrenada: estaPrenada,
+      fechaUltimoServicio: fechaUltimoServicio,
+      tipoServicioActual: tipoServicioActual,
+      padroteServicio: padroteServicio,
+      toroInseminacion: toroInseminacion,
+      fechaUltimoParto: fechaUltimoParto,
       numeroMadre: numeroMadre,
       numeroPadre: numeroPadre,
       pesoActualKg: pesoActualKg,
@@ -975,7 +1096,9 @@ class AppViewModel extends ChangeNotifier {
       registrarEventoReproductivo({
     required AnimalCache hembra,
     required String tipoEvento,
+    String? tipoServicio,
     AnimalCache? machoReproductor,
+    ToroInseminacion? toroInseminacion,
     String? codigoPajuelaToroExterno,
     required String fechaEventoIso,
     required String resultado,
@@ -986,7 +1109,9 @@ class AppViewModel extends ChangeNotifier {
         await repo.registrarEventoReproductivoLocalYRemoto(
       hembra: hembra,
       tipoEvento: tipoEvento,
+      tipoServicio: tipoServicio,
       machoReproductor: machoReproductor,
+      toroInseminacion: toroInseminacion,
       codigoPajuelaToroExterno: codigoPajuelaToroExterno,
       fechaEventoIso: fechaEventoIso,
       resultado: resultado,

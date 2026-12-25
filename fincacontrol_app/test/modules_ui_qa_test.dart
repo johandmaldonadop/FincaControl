@@ -203,4 +203,144 @@ void main() {
       );
     }
   });
+
+  testWidgets(
+      'QA Rev 4.0 (360x800): 10 categorías, Lotes, Toros IA, promoción Mauta>300kg->Novilla y Hoja de Vida clickeable',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    SharedPreferences.setMockInitialValues({});
+    final repo = FincaRepository(
+      api: ApiService(initialBaseUrl: 'http://127.0.0.1:59999'),
+      localDb: LocalSqliteService(usarMemoria: true),
+      tokenStore: SecureTokenStore(usarMemoria: true),
+    );
+    final vm = AppViewModel(repo: repo, habilitarMonitorAutomatico: false);
+    await vm.inicializar();
+    await vm.finalizarOnboardingSoloLocal(
+      datosFinca: const ConfiguracionFinca(
+        nombreFinca: 'Hato Rev4',
+        hierroOficial: 'HR4',
+        propositoPrincipal: 'Doble Propósito',
+        ubicacion: 'Barinas',
+        capacidadTanqueLitros: 1500,
+        precioRefLeche: 0.50,
+        precioRefCarneKg: 2.00,
+      ),
+    );
+
+    final (lote, _) = await vm.crearNuevoLote(
+      nombreLote: 'Potrero Maternidad',
+      tipoLote: 'Maternidad',
+    );
+    final (toroIa, _) = await vm.crearToroInseminacion(
+      codigoPajuela: 'BR-700-IA',
+      nombreToro: 'Sultán IA',
+      raza: 'Brahman',
+    );
+
+    final fechaSalto250 = DateTime.now()
+        .subtract(const Duration(days: 250))
+        .toIso8601String()
+        .substring(0, 10);
+
+    await vm.registrarAnimalCenso(
+      numeroIdentificador: '801',
+      hierro: 'HR4',
+      nombreAlias: 'Estrella',
+      sexo: 'Hembra',
+      fechaNacimiento: '2021-04-15',
+      raza: vm.razas.first,
+      lote: lote,
+      proposito: 'Leche',
+      condicionFisiologica: 'Vaca escotera',
+      estaPrenada: true,
+      fechaUltimoServicio: fechaSalto250,
+      tipoServicioActual: 'Inseminación Artificial',
+      toroInseminacion: toroIa,
+      pesoActualKg: 480,
+    );
+
+    final (becerra, _) = await vm.registrarAnimalCenso(
+      numeroIdentificador: '802',
+      hierro: 'HR4',
+      nombreAlias: '',
+      sexo: 'Hembra',
+      raza: vm.razas.first,
+      proposito: 'Doble Propósito',
+      condicionFisiologica: 'Becerra',
+      estaPrenada: false,
+      pesoActualKg: 140,
+    );
+
+    // Promoción automática por peso: Becerra (140) -> 210 kg (Mauta) -> 305 kg (Novilla)
+    final hoyIso = DateTime.now().toIso8601String().substring(0, 10);
+    await vm.registrarPesajeManga(
+      animal: becerra,
+      nuevoPesoKg: 210,
+      fechaPesajeIso: hoyIso,
+    );
+    expect(
+      vm.repo.obtenerAnimalPorNumeroO1('802')?.condicionFisiologica,
+      'Mauta',
+    );
+    await vm.registrarPesajeManga(
+      animal: vm.repo.obtenerAnimalPorNumeroO1('802')!,
+      nuevoPesoKg: 305,
+      fechaPesajeIso: hoyIso,
+    );
+    expect(
+      vm.repo.obtenerAnimalPorNumeroO1('802')?.condicionFisiologica,
+      'Novilla',
+    );
+
+    // Renderizar Censo en 360x800 y verificar categorías, lotes y Hoja de Vida clickeable
+    vm.navegarA(ModuloActivo.ganadoCenso);
+    await tester.pumpWidget(FincaControlApp(vm: vm));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Vaca escotera (1)'), findsOneWidget);
+    expect(find.textContaining('Novilla (1)'), findsOneWidget);
+    expect(find.textContaining('Toro (0)'), findsOneWidget);
+    expect(find.textContaining('Potrero Maternidad (1)'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    // Abrir Hoja de Vida de #801 y desplegar su trazabilidad de Reproducción
+    await tester.ensureVisible(find.text('Estrella'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Estrella'));
+    await tester.pumpAndSettle();
+    expect(find.text('2021-04-15'), findsOneWidget);
+    expect(find.textContaining('Por parir'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.textContaining('Reproducción: 1'),
+      200,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.textContaining('Reproducción: 1'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.textContaining('Preñada registrada al alta'),
+      150,
+      scrollable: find.byType(Scrollable).last,
+    );
+    expect(find.textContaining('Preñada registrada al alta'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    // Cerrar Hoja de Vida y verificar Reproducción -> Control (>240d y Catálogo Toros IA)
+    await tester.tapAt(const Offset(10, 10));
+    await tester.pumpAndSettle();
+    vm.navegarA(ModuloActivo.reproduccionPartos);
+    await tester.pumpAndSettle();
+    await tester.tap(find.textContaining('Control (1)'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Por parir >240d (1)'), findsOneWidget);
+    expect(find.textContaining('Toros de Inseminación (1)'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 }

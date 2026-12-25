@@ -67,29 +67,32 @@ Digitalizar el censo del rebaño bovino, constituyendo el núcleo del sistema. P
 
 ### 🧩 Entidades del Modelo de Dominio
 * **`Animal`**:
-  * `ID_Numero`: Número identificador único del animal dentro del rebaño activo (ej. `042`, `104`, `201`).
-  * `Hierro`: Descripción de la marca de hierro quemado/frío que en Venezuela indica **propietario y procedencia** del animal (puede consistir en iniciales, monogramas o figuras como *"Iniciales JM"*, *"Hda. La Esperanza (HE)"*, *"Herradura con estrella"*).
-  * `Nombre_Alias`: Nombre o apodo del ejemplar.
-  * `Fecha_Nacimiento` / `Edad_Estimada`.
+  * `ID_Numero`: Número identificador único del animal dentro del rebaño activo de la finca (ej. `042`, `104`, `201`).
+  * `Hierro`: Descripción de la marca de hierro quemado/frío que indica propietario y procedencia.
+  * `Nombre_Alias`: Nombre o apodo del ejemplar (**opcional** para rebaños grandes).
+  * `Fecha_Nacimiento`: Fecha de nacimiento (**opcional** en alta manual; **automática** al nacer por parto).
+  * `ID_Lote`: Ubicación actual del animal en un lote o potrero de la finca (**Ubicar lote**).
   * `Sexo`: *Hembra* o *Macho*.
-  * `Raza`: Referencia al catálogo de razas (permite razas por defecto y razas personalizadas registradas por el usuario).
+  * `Raza`: Referencia al catálogo de razas (base + personalizadas por finca).
   * `Proposito`: *Leche*, *Carne / Ceba*, *Doble Propósito*.
-  * `Condicion_Fisiologica`: Etapa productiva/fisiológica del bovino (*Becerro / Becerra*, *Maute / Mauta*, *Novillo / Novilla*, *Toro / Toro Reproductor*, *Vaca parida*, *Vaca escotera*, *Vaca seca*).
-  * `Esta_Prenada`: Booleano (`Sí` / `No`), aplicable **únicamente a hembras en etapa reproductiva** (*Vacas* y *Novillas*); no aplica en machos (*Toro*, *Novillo*, *Maute*, *Becerro*) ni en crías (*Becerra*).
-  * `Tipo_Parto_Vaca`: Opcional para vacas paridas (*Primípara* si es su primer parto, o *Multípara* si acumula varios).
+  * `Condicion_Fisiologica`: Etapa normalizada (10 categorías): **Hembras** (*Becerra*, *Mauta*, *Novilla*, *Vaca parida*, *Vaca escotera*) y **Machos** (*Becerro*, *Maute*, *Novillo / Torete*, *Toro*, *Toro Reproductor*). Se elimina la redundancia *Vaca seca* (unificada en *Vaca escotera*) y se simplifica *Novilla de vientre* a *Novilla*.
+  * `Esta_Prenada`: Booleano (`Sí` / `No`), aplicable únicamente a *Novilla*, *Vaca parida* y *Vaca escotera*. Si se marca `Sí` al registrar el animal, solicita **Tipo de servicio** (*Monta Natural* o *Inseminación*), **Fecha de salto/inseminación** y **Padrote utilizado** (o **Toro de inseminación**).
+  * `Fecha_Ultimo_Parto`: Fecha del último parto para calcular **tiempo de vaca vacía después del parto** (días abiertos).
   * `Estado_Actual`: *Activo*, *Vendido / Canal*, *Muerto*, *Descarte*.
-* **`CatalogoRaza`**: `ID_Raza`, `Nombre_Raza`, `Es_Personalizada`. Permite que el productor agregue nuevas razas y queden guardadas permanentemente para registrar futuros animales.
-* **Relaciones Genealógicas:** Relación reflexiva con `Madre (0..1)` y `Padre (0..1)` vinculada a través del **Número Identificador del Animal (`ID_Numero`)**, garantizando trazabilidad unívoca incluso cuando todos los animales nacidos en la finca comparten el mismo hierro de propiedad.
+* **`LoteFinca` (`LOTES`)**: `ID_Lote`, `ID_Finca`, `Nombre_Lote`, `Tipo_Lote`, `Descripcion`. Permite ubicar animales en lotes y visualizar la **cantidad de cabezas por lote**.
+* **`ToroInseminacion` (`TOROS_INSEMINACION`)**: `ID_Toro_IA`, `ID_Finca`, `Codigo_Pajuela`, `Nombre_Toro`, `Raza`, `Procedencia`, `Dosis_Disponibles`. Catálogo dedicado para registrar toros de inseminación artificial.
+* **`CatalogoRaza`**: `ID_Raza`, `Nombre_Raza`, `Es_Personalizada`.
+* **Relaciones Genealógicas:** `Madre (0..1)` y `Padre (0..1)` seleccionados mediante **buscadores filtrados por sexo** (Madre = solo hembras; Padre = solo machos o toros de inseminación), nunca mediante listas masivas de botones.
 
-### 🐄 Etapas y Clasificación Fisiológica del Ganado Bovino (Estándar Venezolano)
-1. **Becerro / Becerra:** Desde el nacimiento hasta el destete (aproximadamente entre los 4 y 10 meses de edad), con un peso que oscila entre los 150 kg y 200 kg al destete. Dependen inicialmente de la leche materna y el calostro, transitando gradualmente hacia el consumo de pastos y concentrados.
-2. **Maute / Mauta:** Animales jóvenes que van desde los 10 hasta los 18 meses de edad, alcanzando un peso aproximado de 350 kg (rango desde el destete 150–250 kg hasta los 350 kg PV). Corresponde a la fase de levante o crecimiento intermedio tras el destete e inicio de actividad sexual.
-3. **Novillo / Novilla (y Torete):** Desde los 18 meses hasta alcanzar el peso mínimo requerido para la venta, el engorde final o la reproducción (aproximadamente 400 kg o más). En las hembras, las destinadas a reproducción suelen llamarse *novillas de vientre* (entre el inicio de actividad sexual y el primer parto). En los machos jóvenes se distingue entre *torete* (entero pospubertad) y *novillo* (castrado para ceba).
-4. **Toro / Toro Reproductor:** Macho adulto destinado a la monta o reproducción, generalmente incorporado a partir de los 30 meses de vida con pesos superiores a los 425 kg.
-5. **Vaca:** Hembra en etapa adulta (considerada así a partir de su primer parto). Según su estado productivo y reproductivo en el hato venezolano, se clasifica en:
-   * **Vaca parida:** Aquella que ha tenido su cría y se encuentra en lactancia (*primípara* si es su primer parto, o *multípara* si acumula varios).
-   * **Vaca escotera:** Vaca que se encuentra preñada pero no está produciendo leche en ese momento (no lactante).
-   * **Vaca seca:** Aquella que ha finalizado su periodo de lactancia y se encuentra en el último tercio de gestación (~60 días previos) antes del siguiente parto.
+### 🐄 Etapas y Clasificación Fisiológica Normalizada (10 Categorías)
+1. **Becerro / Becerra:** Cría lactante (`< 180 kg`).
+2. **Maute / Mauta:** Levante post-destete (`180 kg` hasta `300 kg`).
+3. **Novilla (Hembras > 300 kg):** Hembra en etapa reproductiva hasta su primer parto (**transición automática** desde `Mauta` al registrar un pesaje `> 300 kg`). Puede estar *Preñada* o *Vacía* (*Registro de novillas vacías*).
+4. **Novillo / Torete (Machos 300 – 449 kg):** Macho en crecimiento/ceba intermedia.
+5. **Toro (Machos ≥ 450 kg) y Toro Reproductor:** Macho adulto general (`Toro`) y padrote activo de monta natural (`Toro Reproductor`).
+6. **Vaca (Hembra adulta tras primer parto):**
+   * **Vaca parida:** En lactancia (**categoría operativa `Para Ordeño`**); puede estar vacía (registrando días vacía post-parto) o preñada.
+   * **Vaca escotera:** Vaca fuera de ordeño / seca (unifica *Vaca seca*); puede estar preñada en descanso pre-parto o vacía (**Ganado escotero por revisar**).
 
 ### 📝 Desglose de Funcionalidades Paso a Paso
 1. **Registro de Animales con Distinción entre Número Identificador, Hierro y Regla de Altas:**
@@ -141,7 +144,7 @@ Registrar y analizar las dos fuentes primarias de rendimiento económico en finc
    * Registro de pesajes periódicos en báscula física o cinta bovinométrica identificando al animal por su `ID_Numero`.
    * **Cálculo Automático de Ganancia Diaria de Peso (GDP):**  
      $$\text{GDP} = \frac{\text{Peso Actual} - \text{Peso Anterior}}{\text{Días transcurridos}}$$
-   * Evaluación del peso respecto a los umbrales de transición de etapa fisiológica en Venezuela (*Destete de Becerro a Maute*: ~150–200 kg; *Levante de Maute a Novillo/Novilla*: ~350 kg; *Acabado/Reproducción*: ≥400–425 kg).
+   * **Transición Automática de Etapa Fisiológica por Peso:** Al registrar un pesaje en manga, el sistema actualiza automáticamente la condición fisiológica del animal en crecimiento (`Becerra/o ≥ 180 kg → Mauta/e`; **`Mauta > 300 kg → Novilla`**; `Maute ≥ 300 kg → Novillo / Torete`; `Novillo / Torete ≥ 450 kg → Toro`), sin degradar ni alterar etapas adultas reproductivas.
 3. **Analítica de Productividad:**
    * Curvas de lactancia (días en lactancia vs. litros/día).
    * Promedios de producción por animal, por lote y comparativa entre temporadas (verano/invierno).
@@ -198,29 +201,24 @@ Garantizar la salud del rebaño y salvaguardar la inocuidad alimentaria. El cont
 ## 5. Módulo 5: Gestión Reproductiva y Trazabilidad Materno-Filial
 
 ### 🎯 Propósito del Módulo
-Monitorear y optimizar los ciclos reproductivos de las hembras bovinas (*Novillas de vientre* y *Vacas*). Un óptimo manejo reproductivo actualiza dinámicamente la condición fisiológica y el estado de preñez de la hembra, reduce los días abiertos, acorta el Intervalo Entre Partos (IEP) y automatiza el registro genealógico de las crías usando el **Número Identificador** de los progenitores.
+Monitorear y optimizar los ciclos reproductivos de las hembras bovinas (*Novillas*, *Vacas paridas* y *Vacas escoteras*). Actualiza dinámicamente la condición fisiológica y preñez, controla el **catálogo de toros de inseminación**, mide el **tiempo de preñez (`> 240 días` por parir)** y el **tiempo de vaca vacía después del parto**, ofrece listados dedicados de **vacas vacías**, **novillas vacías** y **ganado escotero por revisar**, y automatiza el alta de crías con `fecha_nacimiento`.
 
 ### 🧩 Entidades del Modelo de Dominio
-* **`EventoReproductivo`**: `ID_Reproduccion`, `Tipo_Evento` (*Celo*, *Servicio/Monta*, *Inseminación*, *Palpación/Diagnóstico*, *Secado*, *Parto*, *Aborto*), `Fecha_Evento`, `Resultado`, `Observaciones`, `Hembra_Numero (1)`, `Macho_Numero_O_Semen (0..1)`.
+* **`EventoReproductivo`**: `ID_Reproduccion`, `Tipo_Evento` (*Celo*, *Monta Natural*, *Inseminación Artificial*, *Palpación/Diagnóstico*, *Secado*, *Parto*, *Aborto*), `Fecha_Evento`, `Resultado`, `Observaciones`, `Hembra_Numero (1)`, `Macho_Numero (0..1)`, `ID_Toro_Inseminacion (0..1)`.
+* **`ToroInseminacion` (`TOROS_INSEMINACION`)**: `ID_Toro_IA`, `Codigo_Pajuela`, `Nombre_Toro`, `Raza`, `Procedencia`, `Dosis_Disponibles`.
 
 ### 📝 Desglose de Funcionalidades Paso a Paso
-1. **Registro de Ciclo y Servicios:**
-   * Selección exclusiva de hembras en etapa reproductiva (*Novilla*, *Vaca parida*, *Vaca escotera*, *Vaca seca*) identificadas por su `ID_Numero`.
-   * Registro de celos detectados y servicios (monta natural indicando el `ID_Numero` del *Toro Reproductor* o inseminación artificial con código de pajuela).
-2. **Diagnóstico de Gestación (Palpación / Ecografía) y Estado de Preñez:**
-   * Registro de resultado (*Preñada Confirmada* / *Vacía* / *Dudosa*).
-   * Si el resultado es *Preñada Confirmada*, el sistema actualiza automáticamente el atributo `Esta_Prenada = Sí` en la ficha de la hembra (y si no está produciendo leche, puede clasificarla como *Vaca escotera*). Si el resultado es *Vacía* o *Aborto*, actualiza `Esta_Prenada = No`.
-   * Proyección automática de fecha estimada de parto (período de gestación promedio de 283 días).
-3. **Control y Alertas del Ciclo de la Vaca:**
-   * **Alerta de Secado:** Notificación ~60 días antes del parto estimado para suspender el ordeño; al registrar el evento de *Secado*, la condición fisiológica de la hembra cambia automáticamente a **`Vaca seca`** (manteniendo `Esta_Prenada = Sí`).
-   * **Alerta de Próximo Parto:** Notificación ~15 días antes para traslado a potrero de maternidad.
-4. **Atención y Registro de Partos (Alta Automática de Cría con Número e Hierro):**
-   * Registro de fecha de parto, sexo de la cría y peso al nacer.
-   * **Enlace automático con el Módulo 2 (Censo):**
-     * Da de alta a la cría solicitando su **`ID_Numero` (N° Identificador único)**, **`Hierro` (Descripción del hierro de propiedad/procedencia)**, `Nombre_Alias`, `Sexo`, `Raza` (permitiendo elegir una existente o registrar una nueva raza en el acto) y `Peso_Kg`.
-     * Asigna automáticamente la condición fisiológica inicial **`Becerro`** (si es macho) o **`Becerra`** (si es hembra), con `Esta_Prenada = No aplica`.
-     * Registra la genealogía vinculando **`Madre` = `ID_Numero` de la vaca parida** y **`Padre` = `ID_Numero` del toro reproductor / semen**.
-     * Actualiza a la madre a condición fisiológica **`Vaca parida`** (en lactancia) y estado `Esta_Prenada = No` (iniciando su período de espera voluntaria).
+1. **Registro de Ciclo, Servicios y Catálogo de Toros de Inseminación:**
+   * Selección de hembras aptas (*Novilla*, *Vaca parida*, *Vaca escotera*) por `ID_Numero`.
+   * Registro de **Monta Natural** (buscador de padrotes machos de la finca) o **Inseminación Artificial** (selector del catálogo `TOROS_INSEMINACION`), guardando siempre **Fecha de salto / inseminación** y **Padrote utilizado**.
+2. **Diagnóstico, Días de Preñez y Alertas Reproductivas:**
+   * Calcula **Tiempo de preñez (días)** desde la fecha de salto/IA y proyecta fecha estimada de parto (`+283 días`).
+   * **Alerta "Vacas por parir (> 240 días de preñada)"** y alerta de **Secado** (`-60 días` antes del parto).
+   * Al registrar **Secado**, la vaca pasa a **`Vaca escotera`** manteniendo `Esta_Prenada = Sí`.
+   * **Listados de Control:** *Vacas por parir (> 240d)*, *Vacas vacías* (mostrando **días vacía después del parto**), *Novillas vacías* y *Ganado escotero por revisar* (escoteras vacías vs. preñadas).
+3. **Atención y Registro de Partos (Alta Automática de Cría con Fecha de Nacimiento):**
+   * Da de alta a la cría con `ID_Numero`, `Hierro`, `Nombre_Alias` (**opcional**), `Sexo` (`Becerro`/`Becerra`), `Raza`, `Peso_Kg`, `id_lote` y **`fecha_nacimiento = fecha_evento` (automática)**.
+   * Actualiza a la madre a **`Vaca parida`**, `Esta_Prenada = No` y `fecha_ultimo_parto = fecha_evento`.
 
 ### ⚠️ Consideraciones de Campo (Offline)
 * El motor local debe recalcular automáticamente la condición fisiológica (*Vaca parida*, *Vaca escotera*, *Vaca seca*) y el indicador booleano de preñez (`Esta_Prenada`) tras cada evento registrado.

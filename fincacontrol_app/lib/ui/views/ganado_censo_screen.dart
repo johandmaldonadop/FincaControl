@@ -23,14 +23,20 @@ class _GanadoCensoScreenState extends State<GanadoCensoScreen> {
   final _nombreCtrl = TextEditingController();
   late final TextEditingController _hierroCtrl;
   final _pesoCtrl = TextEditingController();
+  final _fechaNacCtrl = TextEditingController();
+  final _fechaServicioCtrl = TextEditingController();
   final _madreCtrl = TextEditingController();
   final _padreCtrl = TextEditingController();
+  final _padroteServicioCtrl = TextEditingController();
 
   String _sexo = 'Hembra';
   String _condicion = 'Vaca parida';
   String _proposito = 'Doble Propósito';
   bool _estaPrenada = false;
+  String _tipoServicioInicial = 'Monta Natural';
   String? _idRazaSeleccionada;
+  String? _idLoteSeleccionado;
+  String? _idToroIaSeleccionado;
   bool _guardando = false;
 
   @override
@@ -54,9 +60,204 @@ class _GanadoCensoScreenState extends State<GanadoCensoScreen> {
     _nombreCtrl.dispose();
     _hierroCtrl.dispose();
     _pesoCtrl.dispose();
+    _fechaNacCtrl.dispose();
+    _fechaServicioCtrl.dispose();
     _madreCtrl.dispose();
     _padreCtrl.dispose();
+    _padroteServicioCtrl.dispose();
     super.dispose();
+  }
+
+  Future<void> _elegirFechaEnController(TextEditingController ctrl) async {
+    final inicial = DateTime.tryParse(ctrl.text.trim()) ?? DateTime.now();
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: inicial,
+      firstDate: DateTime(2005),
+      lastDate: DateTime.now(),
+    );
+    if (picked != null && mounted) {
+      setState(() {
+        ctrl.text = picked.toIso8601String().substring(0, 10);
+      });
+    }
+  }
+
+  Future<void> _dialogoNuevoLoteEnSitio() async {
+    final nomCtrl = TextEditingController();
+    final descCtrl = TextEditingController();
+    String tipo = 'General';
+    final res = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setM) => AlertDialog(
+          title: const Text('📍 Nuevo Lote / Potrero'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: nomCtrl,
+                  autofocus: true,
+                  textCapitalization: TextCapitalization.words,
+                  decoration: const InputDecoration(
+                    labelText: 'Nombre del Lote / Potrero *',
+                    hintText: 'Ej: Potrero Maternidad, Lote Ordeño 1',
+                  ),
+                ),
+                const SizedBox(height: 10),
+                DropdownButtonFormField<String>(
+                  initialValue: tipo,
+                  isExpanded: true,
+                  decoration: const InputDecoration(labelText: 'Tipo de Lote'),
+                  items: const [
+                    DropdownMenuItem(value: 'General', child: Text('General')),
+                    DropdownMenuItem(value: 'Ordeño', child: Text('Ordeño')),
+                    DropdownMenuItem(
+                      value: 'Maternidad',
+                      child: Text('Maternidad'),
+                    ),
+                    DropdownMenuItem(value: 'Levante', child: Text('Levante')),
+                    DropdownMenuItem(value: 'Ceba', child: Text('Ceba')),
+                    DropdownMenuItem(
+                      value: 'Escotero',
+                      child: Text('Escotero'),
+                    ),
+                  ],
+                  onChanged: (v) {
+                    if (v != null) setM(() => tipo = v);
+                  },
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: descCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Descripción / Sector (Opcional)',
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancelar'),
+            ),
+            ElevatedButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Guardar Lote'),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    if (res == true && nomCtrl.text.trim().isNotEmpty) {
+      try {
+        final (lote, _) = await widget.vm.crearNuevoLote(
+          nombreLote: nomCtrl.text.trim(),
+          tipoLote: tipo,
+          descripcion: descCtrl.text.trim(),
+        );
+        if (mounted) {
+          setState(() => _idLoteSeleccionado = lote.idLote);
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('✅ Lote "${lote.nombreLote}" creado.')),
+          );
+        }
+      } catch (e) {
+        if (mounted) {
+          ScaffoldMessenger.of(context)
+              .showSnackBar(SnackBar(content: Text('🚫 $e')));
+        }
+      }
+    }
+  }
+
+  Future<void> _dialogoNuevoToroIaEnSitio() async {
+    final codCtrl = TextEditingController();
+    final nomCtrl = TextEditingController();
+    final razaCtrl = TextEditingController(text: 'Brahman');
+    final procCtrl = TextEditingController();
+    final res = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('🧪 Registrar Toro de Inseminación'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: codCtrl,
+                autofocus: true,
+                textCapitalization: TextCapitalization.characters,
+                decoration: const InputDecoration(
+                  labelText: 'Código de Pajuela *',
+                  hintText: 'Ej: BR-700-IA',
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: nomCtrl,
+                textCapitalization: TextCapitalization.words,
+                decoration: const InputDecoration(
+                  labelText: 'Nombre del Toro *',
+                  hintText: 'Ej: Sultán IA',
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: razaCtrl,
+                textCapitalization: TextCapitalization.words,
+                decoration: const InputDecoration(labelText: 'Raza *'),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: procCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Procedencia / Casa Genética (Opcional)',
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancelar'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Guardar'),
+          ),
+        ],
+      ),
+    );
+    if (res == true &&
+        codCtrl.text.trim().isNotEmpty &&
+        nomCtrl.text.trim().isNotEmpty) {
+      try {
+        final (toro, _) = await widget.vm.crearToroInseminacion(
+          codigoPajuela: codCtrl.text.trim(),
+          nombreToro: nomCtrl.text.trim(),
+          raza: razaCtrl.text.trim().isEmpty ? 'Mestizo' : razaCtrl.text.trim(),
+          procedencia: procCtrl.text.trim(),
+        );
+        if (mounted) {
+          setState(() => _idToroIaSeleccionado = toro.idToroIa);
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text('✅ Toro IA "${toro.nombreToro}" registrado.'),
+            ),
+          );
+        }
+      } catch (e) {
+        if (mounted) {
+          ScaffoldMessenger.of(context)
+              .showSnackBar(SnackBar(content: Text('🚫 $e')));
+        }
+      }
+    }
   }
 
   void _cambiarSexo(String nuevoSexo) {
@@ -158,6 +359,26 @@ class _GanadoCensoScreenState extends State<GanadoCensoScreen> {
       (r) => r.idRaza == _idRazaSeleccionada,
       orElse: () => razas.first,
     );
+    final loteObj = widget.vm.lotes
+        .where((l) => l.idLote == _idLoteSeleccionado)
+        .firstOrNull;
+    final toroIaObj = _estaPrenada &&
+            _tipoServicioInicial == 'Inseminación Artificial'
+        ? widget.vm.torosInseminacion
+            .where((t) => t.idToroIa == _idToroIaSeleccionado)
+            .firstOrNull
+        : null;
+    final padroteClean = _padroteServicioCtrl.text.trim().replaceAll('#', '');
+    final padroteObj = _estaPrenada &&
+            _tipoServicioInicial == 'Monta Natural' &&
+            padroteClean.isNotEmpty
+        ? widget.vm.repo.listaPadronMemoria
+            .where(
+              (a) =>
+                  a.sexo == 'Macho' && a.numeroIdentificador == padroteClean,
+            )
+            .firstOrNull
+        : null;
 
     setState(() => _guardando = true);
     try {
@@ -166,10 +387,21 @@ class _GanadoCensoScreenState extends State<GanadoCensoScreen> {
         hierro: _hierroCtrl.text.trim(),
         nombreAlias: alias,
         sexo: _sexo,
+        fechaNacimiento: _fechaNacCtrl.text.trim().isEmpty
+            ? null
+            : _fechaNacCtrl.text.trim(),
         raza: razaObj,
+        lote: loteObj,
         proposito: _proposito,
         condicionFisiologica: _condicion,
         estaPrenada: _estaPrenada,
+        fechaUltimoServicio: _estaPrenada &&
+                _fechaServicioCtrl.text.trim().isNotEmpty
+            ? _fechaServicioCtrl.text.trim()
+            : null,
+        tipoServicioActual: _estaPrenada ? _tipoServicioInicial : null,
+        padroteServicio: padroteObj,
+        toroInseminacion: toroIaObj,
         numeroMadre: _madreCtrl.text.trim(),
         numeroPadre: _padreCtrl.text.trim(),
         pesoActualKg: peso,
@@ -178,17 +410,24 @@ class _GanadoCensoScreenState extends State<GanadoCensoScreen> {
       _numIdCtrl.clear();
       _nombreCtrl.clear();
       _pesoCtrl.clear();
+      _fechaNacCtrl.clear();
+      _fechaServicioCtrl.clear();
       _madreCtrl.clear();
       _padreCtrl.clear();
+      _padroteServicioCtrl.clear();
+      _estaPrenada = false;
 
       if (mounted) {
         setState(() => _tabActiva = 0);
+        final etiqueta = creado.nombreAlias.isNotEmpty
+            ? '#${creado.numeroIdentificador} (${creado.nombreAlias})'
+            : '#${creado.numeroIdentificador}';
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
               enNube
-                  ? '✅ #${creado.numeroIdentificador} (${creado.nombreAlias}) incorporado y sincronizado en SQLite Cloud.'
-                  : '📱 #${creado.numeroIdentificador} (${creado.nombreAlias}) guardado en el censo local. Se subirá al detectar internet.',
+                  ? '✅ $etiqueta incorporado y sincronizado en SQLite Cloud.'
+                  : '📱 $etiqueta guardado en el censo local. Se subirá al detectar internet.',
             ),
           ),
         );
@@ -325,12 +564,11 @@ class _GanadoCensoScreenState extends State<GanadoCensoScreen> {
     bool esAdmin,
   ) {
     final filtrados = vm.resultadosCenso;
-    final paridas = todos
-        .where((a) => a.condicionFisiologica.toLowerCase().contains('parida'))
-        .length;
+    final conteos = vm.conteoPorCategoria;
+    final paraOrdeno = vm.totalDisponiblesParaOrdeno;
     final prenadas = todos.where((a) => a.estaPrenada).length;
-    final machosOCeba =
-        todos.where((a) => a.sexo == 'Macho' || a.esCriaOLevante).length;
+    final sinLoteCount =
+        todos.where((a) => a.idLote == null || a.idLote!.isEmpty).length;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -346,8 +584,8 @@ class _GanadoCensoScreenState extends State<GanadoCensoScreen> {
           children: [
             _CensoKpi('🐄 Activos', '${todos.length}'),
             _CensoKpi(
-              '🥛 Vacas Paridas',
-              '$paridas',
+              '🥛 Para Ordeño',
+              '$paraOrdeno',
               color: AgroColors.tankText,
             ),
             _CensoKpi(
@@ -355,13 +593,13 @@ class _GanadoCensoScreenState extends State<GanadoCensoScreen> {
               '$prenadas',
               color: AgroColors.successText,
             ),
-            _CensoKpi('🐂 Machos / Crías', '$machosOCeba'),
+            _CensoKpi('📍 Lotes', '${vm.lotes.length}'),
           ],
         ),
 
         const SizedBox(height: 14),
 
-        // Buscador O(1) + Filtros por etapa
+        // Buscador O(1) + Filtros operativos + 10 Categorías con Totales + Lotes
         Container(
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
@@ -376,7 +614,7 @@ class _GanadoCensoScreenState extends State<GanadoCensoScreen> {
                 controller: _searchCtrl,
                 onChanged: vm.actualizarBusquedaCenso,
                 decoration: InputDecoration(
-                  hintText: 'Buscar por #N° ID, nombre, hierro o raza...',
+                  hintText: 'Buscar por #N° ID, nombre, lote, hierro o raza...',
                   prefixIcon: const Icon(Icons.search_rounded),
                   suffixIcon: vm.busquedaCenso.isNotEmpty
                       ? IconButton(
@@ -395,7 +633,7 @@ class _GanadoCensoScreenState extends State<GanadoCensoScreen> {
                 runSpacing: 6,
                 children: [
                   _ChipFiltroCenso(
-                    label: 'Todos',
+                    label: 'Todos (${todos.length})',
                     activo: vm.filtroChipCenso == 'TODAS',
                     onTap: () {
                       _searchCtrl.clear();
@@ -403,24 +641,14 @@ class _GanadoCensoScreenState extends State<GanadoCensoScreen> {
                     },
                   ),
                   _ChipFiltroCenso(
-                    label: '🥛 Paridas',
-                    activo: vm.filtroChipCenso == 'PARIDAS',
-                    onTap: () => vm.seleccionarChipCenso('PARIDAS'),
+                    label: '🥛 Para Ordeño ($paraOrdeno)',
+                    activo: vm.filtroChipCenso == 'PARA_ORDENO',
+                    onTap: () => vm.seleccionarChipCenso('PARA_ORDENO'),
                   ),
                   _ChipFiltroCenso(
-                    label: '🤰 Preñadas',
+                    label: '🤰 Preñadas ($prenadas)',
                     activo: vm.filtroChipCenso == 'PRENADAS',
                     onTap: () => vm.seleccionarChipCenso('PRENADAS'),
-                  ),
-                  _ChipFiltroCenso(
-                    label: '🐂 Machos',
-                    activo: vm.filtroChipCenso == 'MACHOS',
-                    onTap: () => vm.seleccionarChipCenso('MACHOS'),
-                  ),
-                  _ChipFiltroCenso(
-                    label: '🐮 Crías / Levante',
-                    activo: vm.filtroChipCenso == 'CRIAS_LEVANTE',
-                    onTap: () => vm.seleccionarChipCenso('CRIAS_LEVANTE'),
                   ),
                   _ChipFiltroCenso(
                     label: '⛔ En Retiro',
@@ -428,6 +656,84 @@ class _GanadoCensoScreenState extends State<GanadoCensoScreen> {
                     esAlerta: true,
                     onTap: () => vm.seleccionarChipCenso('RETIRO'),
                   ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              const Text(
+                'Categorías del Rebaño (Total por tipo):',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w800,
+                  color: AgroColors.textMuted,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: ReglasZootecnicas.todasLasCondiciones.map((cat) {
+                  final totalCat = conteos[cat] ?? 0;
+                  final clave = 'CAT:$cat';
+                  return _ChipFiltroCenso(
+                    label: '$cat ($totalCat)',
+                    activo: vm.filtroChipCenso == clave,
+                    onTap: () => vm.seleccionarChipCenso(clave),
+                  );
+                }).toList(),
+              ),
+              const SizedBox(height: 12),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Flexible(
+                    child: Text(
+                      '📍 Filtrar por Lote / Potrero:',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w800,
+                        color: AgroColors.textMuted,
+                      ),
+                    ),
+                  ),
+                  if (esAdmin)
+                    TextButton.icon(
+                      style: TextButton.styleFrom(
+                        minimumSize: const Size(0, 32),
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                      onPressed: _dialogoNuevoLoteEnSitio,
+                      icon: const Icon(Icons.add_location_alt_outlined, size: 16),
+                      label: const Text(
+                        'Nuevo Lote',
+                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 4),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  _ChipFiltroCenso(
+                    label: 'Todos los lotes',
+                    activo: vm.filtroLoteCenso == null,
+                    onTap: () => vm.seleccionarLoteCenso(null),
+                  ),
+                  ...vm.lotes.map(
+                    (l) => _ChipFiltroCenso(
+                      label: '📍 ${l.nombreLote} (${l.cantidadAnimales})',
+                      activo: vm.filtroLoteCenso == l.idLote,
+                      onTap: () => vm.seleccionarLoteCenso(l.idLote),
+                    ),
+                  ),
+                  if (sinLoteCount > 0)
+                    _ChipFiltroCenso(
+                      label: 'Sin lote ($sinLoteCount)',
+                      activo: vm.filtroLoteCenso == 'SIN_LOTE',
+                      onTap: () => vm.seleccionarLoteCenso('SIN_LOTE'),
+                    ),
                 ],
               ),
             ],
@@ -506,25 +812,38 @@ class _GanadoCensoScreenState extends State<GanadoCensoScreen> {
   Widget _construirFormularioAlta(AppViewModel vm) {
     final condiciones = ReglasZootecnicas.condicionesPorSexo(_sexo);
     final admitePrenez = ReglasZootecnicas.admitePrenez(_sexo, _condicion);
-    final prenezFija = ReglasZootecnicas.prenezObligatoria(_sexo, _condicion);
     final razas = vm.razas;
     final idRazaValida =
         razas.any((r) => r.idRaza == _idRazaSeleccionada)
             ? _idRazaSeleccionada
             : (razas.isNotEmpty ? razas.first.idRaza : null);
+    final idLoteValido =
+        vm.lotes.any((l) => l.idLote == _idLoteSeleccionado)
+            ? _idLoteSeleccionado
+            : '';
+    final idToroIaValido = vm.torosInseminacion
+            .any((t) => t.idToroIa == _idToroIaSeleccionado)
+        ? _idToroIaSeleccionado
+        : '';
 
-    final posiblesMadres = vm.repo.listaPadronMemoria
-        .where(
-          (a) =>
-              a.sexo == 'Hembra' &&
-              ReglasZootecnicas.admitePrenez(a.sexo, a.condicionFisiologica),
-        )
-        .take(8)
-        .toList();
-    final posiblesPadres = vm.repo.listaPadronMemoria
-        .where((a) => a.sexo == 'Macho')
-        .take(8)
-        .toList();
+    List<AnimalCache> buscarPorSexo(String query, String sexoRequerido) {
+      final q = query.trim().replaceAll('#', '').toLowerCase();
+      if (q.isEmpty) return const [];
+      return vm.repo.listaPadronMemoria
+          .where(
+            (a) =>
+                a.sexo == sexoRequerido &&
+                (a.numeroIdentificador.toLowerCase().contains(q) ||
+                    a.nombreAlias.toLowerCase().contains(q)),
+          )
+          .take(5)
+          .toList();
+    }
+
+    final sugerenciasMadre = buscarPorSexo(_madreCtrl.text, 'Hembra');
+    final sugerenciasPadre = buscarPorSexo(_padreCtrl.text, 'Macho');
+    final sugerenciasPadroteSrv =
+        buscarPorSexo(_padroteServicioCtrl.text, 'Macho');
 
     return Container(
       padding: const EdgeInsets.all(18),
@@ -546,7 +865,7 @@ class _GanadoCensoScreenState extends State<GanadoCensoScreen> {
           ),
           const SizedBox(height: 14),
 
-          // 1. N° Identificador + Nombre/Alias
+          // 1. N° Identificador + Nombre/Alias (Opcional)
           Row(
             children: [
               Expanded(
@@ -570,7 +889,7 @@ class _GanadoCensoScreenState extends State<GanadoCensoScreen> {
                   textInputAction: TextInputAction.next,
                   decoration: const InputDecoration(
                     labelText: 'Nombre o Alias (Opcional)',
-                    hintText: 'Ej: Mariposa (puedes dejarlo vacío)',
+                    hintText: 'Puedes dejarlo vacío',
                   ),
                 ),
               ),
@@ -578,7 +897,7 @@ class _GanadoCensoScreenState extends State<GanadoCensoScreen> {
           ),
           const SizedBox(height: 12),
 
-          // 2. Hierro de propiedad y procedencia (con micro-tooltip ℹ️)
+          // 2. Hierro + Fecha de Nacimiento (Opcional)
           TextField(
             controller: _hierroCtrl,
             textCapitalization: TextCapitalization.sentences,
@@ -594,9 +913,30 @@ class _GanadoCensoScreenState extends State<GanadoCensoScreen> {
               ),
             ),
           ),
+          const SizedBox(height: 12),
+
+          TextField(
+            controller: _fechaNacCtrl,
+            readOnly: true,
+            onTap: () => _elegirFechaEnController(_fechaNacCtrl),
+            decoration: InputDecoration(
+              labelText: 'Fecha de Nacimiento (Opcional)',
+              hintText: 'AAAA-MM-DD (dejar vacío si se desconoce)',
+              prefixIcon: const Icon(Icons.cake_outlined),
+              suffixIcon: _fechaNacCtrl.text.isNotEmpty
+                  ? IconButton(
+                      onPressed: () => setState(() => _fechaNacCtrl.clear()),
+                      icon: const Icon(Icons.clear, size: 18),
+                    )
+                  : IconButton(
+                      onPressed: () => _elegirFechaEnController(_fechaNacCtrl),
+                      icon: const Icon(Icons.calendar_today_rounded, size: 18),
+                    ),
+            ),
+          ),
           const SizedBox(height: 14),
 
-          // 3. Sexo (Conmutador ergonómico)
+          // 3. Sexo
           const Text(
             'Sexo del Ejemplar *',
             style: TextStyle(
@@ -627,11 +967,12 @@ class _GanadoCensoScreenState extends State<GanadoCensoScreen> {
           ),
           const SizedBox(height: 12),
 
-          // 4. Condición Fisiológica dinámica según Sexo
+          // 4. Condición Fisiológica dinámica según Sexo (10 categorías Rev 4.0)
           DropdownButtonFormField<String>(
             key: ValueKey('cond_$_sexo'),
             initialValue:
                 condiciones.contains(_condicion) ? _condicion : condiciones.first,
+            isExpanded: true,
             decoration: const InputDecoration(
               labelText: 'Condición Fisiológica / Etapa *',
             ),
@@ -644,7 +985,7 @@ class _GanadoCensoScreenState extends State<GanadoCensoScreen> {
           ),
           const SizedBox(height: 12),
 
-          // 5. Estado de Preñez condicional
+          // 5. Estado de Preñez condicional + Detalle de Salto / IA
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
             decoration: BoxDecoration(
@@ -656,40 +997,178 @@ class _GanadoCensoScreenState extends State<GanadoCensoScreen> {
                     : AgroColors.borderSubtle,
               ),
             ),
-            child: Row(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            '🤰 ¿Está Preñada?',
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w800,
+                              color: AgroColors.textMain,
+                            ),
+                          ),
+                          Text(
+                            !admitePrenez
+                                ? 'No aplica para machos ni becerras/mautas'
+                                : (_estaPrenada
+                                    ? 'Sí (Gestante — registra fecha y padrote/IA)'
+                                    : 'No (Vacía)'),
+                            style: const TextStyle(
+                              fontSize: 12.5,
+                              color: AgroColors.textMuted,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Switch(
+                      value: admitePrenez && _estaPrenada,
+                      onChanged: !admitePrenez
+                          ? null
+                          : (val) => setState(() => _estaPrenada = val),
+                    ),
+                  ],
+                ),
+                if (admitePrenez && _estaPrenada) ...[
+                  const Divider(height: 18),
+                  TextField(
+                    controller: _fechaServicioCtrl,
+                    readOnly: true,
+                    onTap: () => _elegirFechaEnController(_fechaServicioCtrl),
+                    decoration: InputDecoration(
+                      filled: true,
+                      fillColor: Colors.white,
+                      labelText: 'Fecha de Salto / Inseminación',
+                      hintText: 'AAAA-MM-DD (calcula días de preñez)',
+                      prefixIcon: const Icon(Icons.event_available_outlined),
+                      suffixIcon: IconButton(
+                        onPressed: () =>
+                            _elegirFechaEnController(_fechaServicioCtrl),
+                        icon: const Icon(Icons.calendar_today_rounded, size: 18),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
                     children: [
-                      const Text(
-                        '🤰 ¿Está Preñada?',
-                        style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w800,
-                          color: AgroColors.textMain,
+                      Expanded(
+                        child: _SelectorSexoBtn(
+                          label: '🐂 Monta Natural',
+                          seleccionado:
+                              _tipoServicioInicial == 'Monta Natural',
+                          onTap: () => setState(
+                            () => _tipoServicioInicial = 'Monta Natural',
+                          ),
                         ),
                       ),
-                      Text(
-                        !admitePrenez
-                            ? 'No aplica para machos ni becerras/mautas'
-                            : (prenezFija
-                                ? 'Sí (Implícito en $_condicion)'
-                                : (_estaPrenada ? 'Sí (Gestante)' : 'No (Vacía)')),
-                        style: const TextStyle(
-                          fontSize: 12.5,
-                          color: AgroColors.textMuted,
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: _SelectorSexoBtn(
+                          label: '🧪 Inseminación',
+                          seleccionado:
+                              _tipoServicioInicial == 'Inseminación Artificial',
+                          onTap: () => setState(
+                            () => _tipoServicioInicial =
+                                'Inseminación Artificial',
+                          ),
                         ),
                       ),
                     ],
                   ),
-                ),
-                Switch(
-                  value: admitePrenez && _estaPrenada,
-                  onChanged: (!admitePrenez || prenezFija)
-                      ? null
-                      : (val) => setState(() => _estaPrenada = val),
-                ),
+                  const SizedBox(height: 10),
+                  if (_tipoServicioInicial == 'Monta Natural') ...[
+                    TextField(
+                      controller: _padroteServicioCtrl,
+                      onChanged: (_) => setState(() {}),
+                      decoration: const InputDecoration(
+                        filled: true,
+                        fillColor: Colors.white,
+                        labelText: 'Buscar Padrote Utilizado (Solo Machos)',
+                        hintText: 'Escribe #N° ID o nombre del toro...',
+                        prefixIcon: Icon(Icons.search),
+                      ),
+                    ),
+                    if (sugerenciasPadroteSrv.isNotEmpty) ...[
+                      const SizedBox(height: 6),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: sugerenciasPadroteSrv
+                            .map(
+                              (t) => ActionChip(
+                                label: Text(
+                                  '🐂 #${t.numeroIdentificador}${t.nombreAlias.isNotEmpty ? ' ${t.nombreAlias}' : ''}',
+                                  style: const TextStyle(fontSize: 11.5),
+                                ),
+                                onPressed: () => setState(
+                                  () => _padroteServicioCtrl.text =
+                                      t.numeroIdentificador,
+                                ),
+                              ),
+                            )
+                            .toList(),
+                      ),
+                    ],
+                  ] else ...[
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: DropdownButtonFormField<String>(
+                            key: ValueKey(
+                              'tia_${vm.torosInseminacion.length}_$idToroIaValido',
+                            ),
+                            initialValue: idToroIaValido,
+                            isExpanded: true,
+                            decoration: const InputDecoration(
+                              filled: true,
+                              fillColor: Colors.white,
+                              labelText: 'Toro de Inseminación (Pajuela)',
+                            ),
+                            items: [
+                              const DropdownMenuItem(
+                                value: '',
+                                child: Text('Seleccionar toro IA...'),
+                              ),
+                              ...vm.torosInseminacion.map(
+                                (t) => DropdownMenuItem(
+                                  value: t.idToroIa,
+                                  child: Text(
+                                    '${t.codigoPajuela} • ${t.nombreToro} (${t.raza})',
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              ),
+                            ],
+                            onChanged: (v) =>
+                                setState(() => _idToroIaSeleccionado = v),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        SizedBox(
+                          height: 54,
+                          child: OutlinedButton.icon(
+                            style: OutlinedButton.styleFrom(
+                              minimumSize: const Size(92, 54),
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 10),
+                            ),
+                            onPressed: _dialogoNuevoToroIaEnSitio,
+                            icon: const Icon(Icons.add, size: 16),
+                            label: const Text('IA'),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ],
               ],
             ),
           ),
@@ -703,6 +1182,7 @@ class _GanadoCensoScreenState extends State<GanadoCensoScreen> {
                 child: DropdownButtonFormField<String>(
                   key: ValueKey('raza_${razas.length}_$idRazaValida'),
                   initialValue: idRazaValida,
+                  isExpanded: true,
                   decoration: const InputDecoration(
                     labelText: 'Raza o Cruce *',
                   ),
@@ -724,8 +1204,8 @@ class _GanadoCensoScreenState extends State<GanadoCensoScreen> {
                 height: 54,
                 child: OutlinedButton.icon(
                   style: OutlinedButton.styleFrom(
-                    minimumSize: const Size(110, 54),
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    minimumSize: const Size(96, 54),
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
                   ),
                   onPressed: _dialogoNuevaRazaEnSitio,
                   icon: const Icon(Icons.add, size: 18),
@@ -736,13 +1216,63 @@ class _GanadoCensoScreenState extends State<GanadoCensoScreen> {
           ),
           const SizedBox(height: 12),
 
-          // 7. Propósito + Peso Actual
+          // 7. Lote / Potrero + Botón integrado Nuevo Lote
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: DropdownButtonFormField<String>(
+                  key: ValueKey('lote_${vm.lotes.length}_$idLoteValido'),
+                  initialValue: idLoteValido,
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Lote / Potrero (Opcional)',
+                  ),
+                  items: [
+                    const DropdownMenuItem(
+                      value: '',
+                      child: Text('Sin lote asignado'),
+                    ),
+                    ...vm.lotes.map(
+                      (l) => DropdownMenuItem(
+                        value: l.idLote,
+                        child: Text(
+                          '📍 ${l.nombreLote} (${l.tipoLote})',
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ),
+                  ],
+                  onChanged: (v) => setState(
+                    () => _idLoteSeleccionado = (v == null || v.isEmpty) ? null : v,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              SizedBox(
+                height: 54,
+                child: OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(96, 54),
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                  ),
+                  onPressed: _dialogoNuevoLoteEnSitio,
+                  icon: const Icon(Icons.add, size: 18),
+                  label: const Text('Lote'),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+
+          // 8. Propósito + Peso Actual
           Row(
             children: [
               Expanded(
                 flex: 3,
                 child: DropdownButtonFormField<String>(
                   initialValue: _proposito,
+                  isExpanded: true,
                   decoration: const InputDecoration(
                     labelText: 'Propósito *',
                   ),
@@ -776,9 +1306,9 @@ class _GanadoCensoScreenState extends State<GanadoCensoScreen> {
           ),
           const SizedBox(height: 14),
 
-          // 8. Genealogía por N° Identificador (Opcional)
+          // 9. Genealogía por Buscador Filtrable por Sexo (Sin volcar todo el rebaño)
           const Text(
-            '🧬 Genealogía por N° Identificador (Opcional)',
+            '🧬 Genealogía (Buscar por #N° ID o Nombre — Opcional)',
             style: TextStyle(
               fontSize: 13.5,
               fontWeight: FontWeight.w800,
@@ -786,64 +1316,72 @@ class _GanadoCensoScreenState extends State<GanadoCensoScreen> {
             ),
           ),
           const SizedBox(height: 8),
-          Row(
-            children: [
-              Expanded(
-                child: TextField(
-                  controller: _madreCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'N° ID Madre',
-                    hintText: 'Ej: 042',
-                    prefixText: '#',
-                  ),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: TextField(
-                  controller: _padreCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'N° ID Padre / Toro',
-                    hintText: 'Ej: 901',
-                    prefixText: '#',
-                  ),
-                ),
-              ),
-            ],
+          TextField(
+            controller: _madreCtrl,
+            onChanged: (_) => setState(() {}),
+            decoration: InputDecoration(
+              labelText: '🐄 Madre (Busca solo entre Hembras)',
+              hintText: 'Escribe #0015 o nombre de la madre...',
+              prefixText: '#',
+              suffixIcon: _madreCtrl.text.isNotEmpty
+                  ? IconButton(
+                      onPressed: () => setState(() => _madreCtrl.clear()),
+                      icon: const Icon(Icons.clear, size: 18),
+                    )
+                  : const Icon(Icons.search, size: 18),
+            ),
           ),
-          if (posiblesMadres.isNotEmpty) ...[
+          if (sugerenciasMadre.isNotEmpty) ...[
             const SizedBox(height: 6),
             Wrap(
               spacing: 6,
               runSpacing: 6,
-              children: posiblesMadres
+              children: sugerenciasMadre
                   .map(
                     (m) => ActionChip(
                       label: Text(
-                        '🐄 #${m.numeroIdentificador} ${m.nombreAlias}',
+                        '🐄 #${m.numeroIdentificador}${m.nombreAlias.isNotEmpty ? ' ${m.nombreAlias}' : ''}',
                         style: const TextStyle(fontSize: 11.5),
                       ),
-                      onPressed: () =>
-                          setState(() => _madreCtrl.text = m.numeroIdentificador),
+                      onPressed: () => setState(
+                        () => _madreCtrl.text = m.numeroIdentificador,
+                      ),
                     ),
                   )
                   .toList(),
             ),
           ],
-          if (posiblesPadres.isNotEmpty) ...[
+          const SizedBox(height: 10),
+          TextField(
+            controller: _padreCtrl,
+            onChanged: (_) => setState(() {}),
+            decoration: InputDecoration(
+              labelText: '🐂 Padre / Toro (Busca solo entre Machos)',
+              hintText: 'Escribe #0901 o nombre del padre...',
+              prefixText: '#',
+              suffixIcon: _padreCtrl.text.isNotEmpty
+                  ? IconButton(
+                      onPressed: () => setState(() => _padreCtrl.clear()),
+                      icon: const Icon(Icons.clear, size: 18),
+                    )
+                  : const Icon(Icons.search, size: 18),
+            ),
+          ),
+          if (sugerenciasPadre.isNotEmpty) ...[
             const SizedBox(height: 6),
             Wrap(
               spacing: 6,
               runSpacing: 6,
-              children: posiblesPadres
+              children: sugerenciasPadre
                   .map(
                     (p) => ActionChip(
                       label: Text(
-                        '🐂 #${p.numeroIdentificador} ${p.nombreAlias}',
+                        '🐂 #${p.numeroIdentificador}${p.nombreAlias.isNotEmpty ? ' ${p.nombreAlias}' : ''}',
                         style: const TextStyle(fontSize: 11.5),
                       ),
-                      onPressed: () =>
-                          setState(() => _padreCtrl.text = p.numeroIdentificador),
+                      onPressed: () => setState(
+                        () => _padreCtrl.text = p.numeroIdentificador,
+                      ),
                     ),
                   )
                   .toList(),
@@ -1213,7 +1751,9 @@ class _TarjetaAnimalCenso extends StatelessWidget {
                         children: [
                           Flexible(
                             child: Text(
-                              animal.nombreAlias,
+                              animal.nombreAlias.isNotEmpty
+                                  ? animal.nombreAlias
+                                  : 'Ejemplar #${animal.numeroIdentificador}',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
@@ -1231,15 +1771,21 @@ class _TarjetaAnimalCenso extends StatelessWidget {
                                 vertical: 2,
                               ),
                               decoration: BoxDecoration(
-                                color: AgroColors.successBg,
+                                color: animal.porParir240
+                                    ? AgroColors.warningBg
+                                    : AgroColors.successBg,
                                 borderRadius: BorderRadius.circular(6),
                               ),
-                              child: const Text(
-                                '🤰 Preñada',
+                              child: Text(
+                                animal.diasPrenez != null
+                                    ? '🤰 ${animal.diasPrenez}d'
+                                    : '🤰 Preñada',
                                 style: TextStyle(
                                   fontSize: 10.8,
                                   fontWeight: FontWeight.w800,
-                                  color: AgroColors.successText,
+                                  color: animal.porParir240
+                                      ? AgroColors.warningText
+                                      : AgroColors.successText,
                                 ),
                               ),
                             ),
@@ -1258,7 +1804,7 @@ class _TarjetaAnimalCenso extends StatelessWidget {
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        'Hierro: ${animal.hierro}${animal.numeroMadre != null ? ' • Madre: #${animal.numeroMadre}' : ''}',
+                        'Hierro: ${animal.hierro}${animal.nombreLote != null ? ' • 📍 ${animal.nombreLote}' : ''}${animal.numeroMadre != null ? ' • Madre: #${animal.numeroMadre}' : ''}',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(

@@ -790,8 +790,19 @@ Toda acción de escritura ejecutada en cualquiera de los endpoints siguientes in
 * `GET /api/v1/finanzas` y `POST /api/v1/finanzas` — Consulta del libro de caja y registro de ingresos/egresos operativos.
 
 ### D. Operaciones de Campo *(Online directo o despachadas desde `cola_envios_campo`)*
-* `GET /api/v1/campo/padron-activo` — Descarga ligera para refrescar `cache_padron_activo` y `cache_referencia_resumen` en el teléfono.
+* `GET /api/v1/campo/padron-activo` — Descarga ligera para refrescar `cache_padron_activo` (incluyendo `fecha_nacimiento`, `id_lote`, `fecha_ultimo_servicio`, `fecha_ultimo_parto`) y `cache_referencia_resumen` (razas, lotes y toros de inseminación) en el teléfono.
 * `POST /api/v1/campo/ordenos` — Registra medición de ordeño (idempotente por `clave_envio_origen`) y evalúa inocuidad frente a `eventos_sanitarios`.
-* `POST /api/v1/campo/pesajes` — Registra pesaje en manga, calcula `gdp_calculada` y actualiza `animales.peso_actual_kg`.
+* `POST /api/v1/campo/pesajes` — Registra pesaje en manga, calcula `gdp_calculada`, actualiza `animales.peso_actual_kg` y aplica **transición automática de condición fisiológica por peso** (`Becerra/o ≥ 180 kg → Mauta/e`, **`Mauta > 300 kg → Novilla`**, `Maute ≥ 300 kg → Novillo / Torete`, `Novillo / Torete ≥ 450 kg → Toro`).
 * `POST /api/v1/campo/sanidad` — Registra vacunación o tratamiento y calcula `fecha_fin_retiro_leche` / `fecha_fin_retiro_carne`.
-* `POST /api/v1/campo/reproduccion` — Registra servicio, diagnóstico, secado o **Parto** (creando automáticamente la cría vinculada a `id_madre` y actualizando a la madre a `Vaca parida`).
+* `POST /api/v1/campo/reproduccion` — Registra servicio (Monta Natural o Inseminación usando `TOROS_INSEMINACION`), diagnóstico, secado (pasa a `Vaca escotera`) o **Parto** (creando la cría con `fecha_nacimiento` automática y actualizando `fecha_ultimo_parto` en la madre).
+
+---
+
+## 6. Ampliación del Modelo Rev 4.0 (Multi-Finca, Lotes, Toros de Inseminación y Trazabilidad Reproductiva — 16 Tablas)
+
+Para respaldar las reglas zootécnicas y de escalabilidad en rebaños de 300+ cabezas, el esquema central en SQLite Cloud evoluciona a **16 tablas aisladas por `id_finca`**:
+1. **Tabla 15 — `LOTES`:** `id_lote (PK)`, `id_finca (FK)`, `nombre_lote`, `tipo_lote` (*Ordeño, Escotero, Levante, Ceba, Maternidad, General*), `descripcion`, `activo`, `creado_en`. Endpoints: `GET /api/v1/lotes` (con conteo `cantidad_animales`), `POST /api/v1/lotes`, `PATCH /api/v1/animales/{id_animal}/lote` (**Ubicar lote**).
+2. **Tabla 16 — `TOROS_INSEMINACION`:** `id_toro_ia (PK)`, `id_finca (FK)`, `codigo_pajuela`, `nombre_toro`, `raza`, `procedencia`, `dosis_disponibles`, `activo`, `creado_en`. Endpoints: `GET /api/v1/toros-inseminacion`, `POST /api/v1/toros-inseminacion`.
+3. **Nuevas columnas en `ANIMALES`:** `fecha_nacimiento` (*opcional*), `id_lote (FK -> LOTES)`, `fecha_ultimo_servicio` (*fecha de salto/IA*), `tipo_servicio_actual` (*Monta Natural | Inseminación Artificial*), `id_padrote_actual (FK -> ANIMALES)`, `id_toro_inseminacion_actual (FK -> TOROS_INSEMINACION)` y `fecha_ultimo_parto` (*para calcular tiempo de vaca vacía post-parto*).
+4. **Migración segura de condiciones fisiológicas:** `Vaca seca` → `Vaca escotera`; `Novilla de vientre` → `Novilla`; incorporación de `Toro` en machos.
+5. **Nuevas consultas calculadas:** categoría operativa `Para Ordeño` (`Vaca parida`), alertas `Vacas por parir (> 240 días de preñada)`, `Vacas vacías` (con días post-parto), `Novillas vacías` y `Ganado escotero por revisar`.

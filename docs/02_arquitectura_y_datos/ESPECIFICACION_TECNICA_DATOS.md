@@ -689,11 +689,11 @@ enum CondicionFisiologica {
   maute,
   mauta,
   novilloTorete,
-  novillaVientre,
+  novilla,
+  toro,
   toroReproductor,
   vacaParida,
   vacaEscotera,
-  vacaSeca,
 }
 
 enum EstadoAnimal { activo, vendidoCanal, muerto, descarte }

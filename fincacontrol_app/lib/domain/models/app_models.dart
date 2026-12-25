@@ -266,13 +266,98 @@ class RazaBovina {
       };
 }
 
-/// Reglas zootécnicas venezolanas de clasificación fisiológica y validación de preñez.
+/// Lote o potrero físico para ubicación del rebaño y conteo por grupo.
+class LoteFinca {
+  final String idLote;
+  final String nombreLote;
+  final String tipoLote;
+  final String? descripcion;
+  final bool activo;
+  final int cantidadAnimales;
+
+  const LoteFinca({
+    required this.idLote,
+    required this.nombreLote,
+    this.tipoLote = 'General',
+    this.descripcion,
+    this.activo = true,
+    this.cantidadAnimales = 0,
+  });
+
+  factory LoteFinca.fromJson(Map<String, dynamic> json) {
+    return LoteFinca(
+      idLote: json['id_lote']?.toString() ?? '',
+      nombreLote: json['nombre_lote']?.toString() ?? '',
+      tipoLote: json['tipo_lote']?.toString() ?? 'General',
+      descripcion: json['descripcion']?.toString(),
+      activo: json['activo'] == null ||
+          json['activo'] == true ||
+          json['activo'] == 1,
+      cantidadAnimales: (json['cantidad_animales'] as num?)?.toInt() ?? 0,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id_lote': idLote,
+        'nombre_lote': nombreLote,
+        'tipo_lote': tipoLote,
+        'descripcion': descripcion,
+        'activo': activo,
+        'cantidad_animales': cantidadAnimales,
+      };
+}
+
+/// Catálogo de toros donadores de pajuelas para Inseminación Artificial.
+class ToroInseminacion {
+  final String idToroIa;
+  final String codigoPajuela;
+  final String nombreToro;
+  final String raza;
+  final String? procedencia;
+  final int? dosisDisponibles;
+  final bool activo;
+
+  const ToroInseminacion({
+    required this.idToroIa,
+    required this.codigoPajuela,
+    required this.nombreToro,
+    required this.raza,
+    this.procedencia,
+    this.dosisDisponibles,
+    this.activo = true,
+  });
+
+  factory ToroInseminacion.fromJson(Map<String, dynamic> json) {
+    return ToroInseminacion(
+      idToroIa: json['id_toro_ia']?.toString() ?? '',
+      codigoPajuela: json['codigo_pajuela']?.toString() ?? '',
+      nombreToro: json['nombre_toro']?.toString() ?? '',
+      raza: json['raza']?.toString() ?? '',
+      procedencia: json['procedencia']?.toString(),
+      dosisDisponibles: (json['dosis_disponibles'] as num?)?.toInt(),
+      activo: json['activo'] == null ||
+          json['activo'] == true ||
+          json['activo'] == 1,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id_toro_ia': idToroIa,
+        'codigo_pajuela': codigoPajuela,
+        'nombre_toro': nombreToro,
+        'raza': raza,
+        'procedencia': procedencia,
+        'dosis_disponibles': dosisDisponibles,
+        'activo': activo,
+      };
+}
+
+/// Reglas zootécnicas venezolanas Rev 4.0 de clasificación fisiológica, peso y preñez.
 class ReglasZootecnicas {
   static const List<String> condicionesHembra = [
     'Vaca parida',
-    'Novilla de vientre',
     'Vaca escotera',
-    'Vaca seca',
+    'Novilla',
     'Mauta',
     'Becerra',
   ];
@@ -281,26 +366,41 @@ class ReglasZootecnicas {
     'Becerro',
     'Maute',
     'Novillo / Torete',
+    'Toro',
     'Toro Reproductor',
+  ];
+
+  static const List<String> todasLasCondiciones = [
+    ...condicionesHembra,
+    ...condicionesMacho,
+  ];
+
+  static const List<String> tiposServicio = [
+    'Monta Natural',
+    'Inseminación Artificial',
   ];
 
   static List<String> condicionesPorSexo(String sexo) =>
       sexo == 'Macho' ? condicionesMacho : condicionesHembra;
 
+  /// Normaliza etiquetas legacy ('Vaca seca' -> 'Vaca escotera', 'Novilla de vientre' -> 'Novilla').
+  static String normalizarCondicion(String raw) {
+    final limpio = raw.trim();
+    if (limpio == 'Vaca seca') return 'Vaca escotera';
+    if (limpio == 'Novilla de vientre') return 'Novilla';
+    return limpio;
+  }
+
   /// Solo Vacas y Novillas admiten estado de preñez.
   static bool admitePrenez(String sexo, String condicion) {
     if (sexo == 'Macho') return false;
-    final c = condicion.toLowerCase();
+    final c = normalizarCondicion(condicion).toLowerCase();
     if (c.contains('becerra') || c.contains('mauta')) return false;
     return true;
   }
 
-  /// Vaca escotera y Vaca seca están preñadas por definición zootécnica.
-  static bool prenezObligatoria(String sexo, String condicion) {
-    if (sexo == 'Macho') return false;
-    final c = condicion.toLowerCase();
-    return c.contains('escotera') || c.contains('seca');
-  }
+  /// En Rev 4.0, 'Vaca escotera' puede estar preñada o vacía (para revisar ganado escotero).
+  static bool prenezObligatoria(String sexo, String condicion) => false;
 
   static bool normalizarPrenez({
     required String sexo,
@@ -308,8 +408,53 @@ class ReglasZootecnicas {
     required bool valorSolicitado,
   }) {
     if (!admitePrenez(sexo, condicion)) return false;
-    if (prenezObligatoria(sexo, condicion)) return true;
     return valorSolicitado;
+  }
+
+  /// Promueve automáticamente la etapa fisiológica según el peso vivo (sin degradar).
+  /// Regla clave Rev 4.0: Mauta > 300 kg -> Novilla; Novillo/Torete >= 450 kg -> Toro.
+  static String promoverCondicionPorPeso({
+    required String sexo,
+    required String condicionActual,
+    required double pesoKg,
+  }) {
+    final cond = normalizarCondicion(condicionActual);
+    if (sexo == 'Hembra') {
+      if (cond == 'Vaca parida' || cond == 'Vaca escotera' || cond == 'Novilla') {
+        return cond;
+      }
+      if (cond == 'Becerra') {
+        if (pesoKg > 300.0) return 'Novilla';
+        if (pesoKg >= 180.0) return 'Mauta';
+        return 'Becerra';
+      }
+      if (cond == 'Mauta') {
+        if (pesoKg > 300.0) return 'Novilla';
+        return 'Mauta';
+      }
+      return cond;
+    }
+
+    // Machos
+    if (cond == 'Toro Reproductor' || cond == 'Toro') {
+      return cond;
+    }
+    if (cond == 'Becerro') {
+      if (pesoKg >= 450.0) return 'Toro';
+      if (pesoKg >= 300.0) return 'Novillo / Torete';
+      if (pesoKg >= 180.0) return 'Maute';
+      return 'Becerro';
+    }
+    if (cond == 'Maute') {
+      if (pesoKg >= 450.0) return 'Toro';
+      if (pesoKg >= 300.0) return 'Novillo / Torete';
+      return 'Maute';
+    }
+    if (cond == 'Novillo / Torete') {
+      if (pesoKg >= 450.0) return 'Toro';
+      return 'Novillo / Torete';
+    }
+    return cond;
   }
 }
 
@@ -319,11 +464,23 @@ class AnimalCache {
   final String hierro;
   final String nombreAlias;
   final String sexo;
+  final String? fechaNacimiento;
   final String idRaza;
   final String nombreRaza;
+  final String? idLote;
+  final String? nombreLote;
   final String proposito;
   final String condicionFisiologica;
   final bool estaPrenada;
+  final String? fechaUltimoServicio;
+  final String? tipoServicioActual;
+  final String? idPadroteActual;
+  final String? numeroPadroteActual;
+  final String? nombrePadroteActual;
+  final String? idToroInseminacionActual;
+  final String? codigoToroIaActual;
+  final String? nombreToroIaActual;
+  final String? fechaUltimoParto;
   final double ultimoPesoKg;
   final String? fechaUltimoPesaje;
   final String? numeroMadre;
@@ -339,11 +496,23 @@ class AnimalCache {
     required this.hierro,
     required this.nombreAlias,
     required this.sexo,
+    this.fechaNacimiento,
     this.idRaza = '',
     required this.nombreRaza,
+    this.idLote,
+    this.nombreLote,
     this.proposito = 'Doble Propósito',
     required this.condicionFisiologica,
     required this.estaPrenada,
+    this.fechaUltimoServicio,
+    this.tipoServicioActual,
+    this.idPadroteActual,
+    this.numeroPadroteActual,
+    this.nombrePadroteActual,
+    this.idToroInseminacionActual,
+    this.codigoToroIaActual,
+    this.nombreToroIaActual,
+    this.fechaUltimoParto,
     required this.ultimoPesoKg,
     this.fechaUltimoPesaje,
     this.numeroMadre,
@@ -355,8 +524,22 @@ class AnimalCache {
   });
 
   AnimalCache copyWith({
+    String? fechaNacimiento,
+    String? idLote,
+    bool limpiarLote = false,
+    String? nombreLote,
     String? condicionFisiologica,
     bool? estaPrenada,
+    String? fechaUltimoServicio,
+    bool limpiarServicio = false,
+    String? tipoServicioActual,
+    String? idPadroteActual,
+    String? numeroPadroteActual,
+    String? nombrePadroteActual,
+    String? idToroInseminacionActual,
+    String? codigoToroIaActual,
+    String? nombreToroIaActual,
+    String? fechaUltimoParto,
     double? ultimoPesoKg,
     String? fechaUltimoPesaje,
     String? retiroLecheHasta,
@@ -370,11 +553,40 @@ class AnimalCache {
       hierro: hierro,
       nombreAlias: nombreAlias,
       sexo: sexo,
+      fechaNacimiento: fechaNacimiento ?? this.fechaNacimiento,
       idRaza: idRaza,
       nombreRaza: nombreRaza,
+      idLote: limpiarLote ? null : (idLote ?? this.idLote),
+      nombreLote: limpiarLote ? null : (nombreLote ?? this.nombreLote),
       proposito: proposito,
-      condicionFisiologica: condicionFisiologica ?? this.condicionFisiologica,
+      condicionFisiologica: condicionFisiologica != null
+          ? ReglasZootecnicas.normalizarCondicion(condicionFisiologica)
+          : this.condicionFisiologica,
       estaPrenada: estaPrenada ?? this.estaPrenada,
+      fechaUltimoServicio: limpiarServicio
+          ? null
+          : (fechaUltimoServicio ?? this.fechaUltimoServicio),
+      tipoServicioActual: limpiarServicio
+          ? null
+          : (tipoServicioActual ?? this.tipoServicioActual),
+      idPadroteActual:
+          limpiarServicio ? null : (idPadroteActual ?? this.idPadroteActual),
+      numeroPadroteActual: limpiarServicio
+          ? null
+          : (numeroPadroteActual ?? this.numeroPadroteActual),
+      nombrePadroteActual: limpiarServicio
+          ? null
+          : (nombrePadroteActual ?? this.nombrePadroteActual),
+      idToroInseminacionActual: limpiarServicio
+          ? null
+          : (idToroInseminacionActual ?? this.idToroInseminacionActual),
+      codigoToroIaActual: limpiarServicio
+          ? null
+          : (codigoToroIaActual ?? this.codigoToroIaActual),
+      nombreToroIaActual: limpiarServicio
+          ? null
+          : (nombreToroIaActual ?? this.nombreToroIaActual),
+      fechaUltimoParto: fechaUltimoParto ?? this.fechaUltimoParto,
       ultimoPesoKg: ultimoPesoKg ?? this.ultimoPesoKg,
       fechaUltimoPesaje: fechaUltimoPesaje ?? this.fechaUltimoPesaje,
       numeroMadre: numeroMadre,
@@ -384,6 +596,16 @@ class AnimalCache {
       enRetiroLeche: enRetiroLeche ?? this.enRetiroLeche,
       enRetiroCarne: enRetiroCarne ?? this.enRetiroCarne,
     );
+  }
+
+  static int? _diasDesdeIso(String? iso) {
+    if (iso == null || iso.trim().length < 10) return null;
+    final dt = DateTime.tryParse(iso.trim().substring(0, 10));
+    if (dt == null) return null;
+    final now = DateTime.now();
+    final hoy = DateTime(now.year, now.month, now.day);
+    final diff = hoy.difference(DateTime(dt.year, dt.month, dt.day)).inDays;
+    return diff >= 0 ? diff : 0;
   }
 
   bool get tieneRetiroActivo => enRetiroLeche || enRetiroCarne;
@@ -397,6 +619,38 @@ class AnimalCache {
 
   bool get esToroReproductor =>
       sexo == 'Macho' && condicionFisiologica.toLowerCase().contains('toro');
+
+  bool get disponibleParaOrdeno =>
+      sexo == 'Hembra' &&
+      ReglasZootecnicas.normalizarCondicion(condicionFisiologica) ==
+          'Vaca parida';
+
+  int? get diasPrenez => estaPrenada ? _diasDesdeIso(fechaUltimoServicio) : null;
+
+  bool get porParir240 {
+    final d = diasPrenez;
+    return d != null && d > 240;
+  }
+
+  int? get diasVaciaPostParto =>
+      (sexo == 'Hembra' && !estaPrenada) ? _diasDesdeIso(fechaUltimoParto) : null;
+
+  bool get esVacaVacia {
+    final c = ReglasZootecnicas.normalizarCondicion(condicionFisiologica);
+    return sexo == 'Hembra' &&
+        !estaPrenada &&
+        (c == 'Vaca parida' || c == 'Vaca escotera');
+  }
+
+  bool get esNovillaVacia =>
+      sexo == 'Hembra' &&
+      !estaPrenada &&
+      ReglasZootecnicas.normalizarCondicion(condicionFisiologica) == 'Novilla';
+
+  bool get esVacaEscotera =>
+      sexo == 'Hembra' &&
+      ReglasZootecnicas.normalizarCondicion(condicionFisiologica) ==
+          'Vaca escotera';
 
   factory AnimalCache.fromApiJson(Map<String, dynamic> json) {
     final hoyIso = DateTime.now().toIso8601String().substring(0, 10);
@@ -413,8 +667,10 @@ class AnimalCache {
             retCarne.isNotEmpty &&
             retCarne.compareTo(hoyIso) >= 0);
 
-    final numMadreRaw = json['numero_madre']?.toString();
-    final numPadreRaw = json['numero_padre']?.toString();
+    String? optStr(String key) {
+      final v = json[key]?.toString().trim();
+      return (v != null && v.isNotEmpty) ? v : null;
+    }
 
     return AnimalCache(
       idAnimal: json['id_animal']?.toString() ?? '',
@@ -422,20 +678,32 @@ class AnimalCache {
       hierro: json['hierro']?.toString() ?? '',
       nombreAlias: json['nombre_alias']?.toString() ?? '',
       sexo: json['sexo']?.toString() ?? 'Hembra',
+      fechaNacimiento: optStr('fecha_nacimiento'),
       idRaza: json['id_raza']?.toString() ?? '',
       nombreRaza:
           json['nombre_raza']?.toString() ?? json['id_raza']?.toString() ?? '',
+      idLote: optStr('id_lote'),
+      nombreLote: optStr('nombre_lote'),
       proposito: json['proposito']?.toString() ?? 'Doble Propósito',
-      condicionFisiologica: json['condicion_fisiologica']?.toString() ?? '',
+      condicionFisiologica: ReglasZootecnicas.normalizarCondicion(
+        json['condicion_fisiologica']?.toString() ?? '',
+      ),
       estaPrenada: json['esta_prenada'] == true || json['esta_prenada'] == 1,
+      fechaUltimoServicio: optStr('fecha_ultimo_servicio'),
+      tipoServicioActual: optStr('tipo_servicio_actual'),
+      idPadroteActual: optStr('id_padrote_actual'),
+      numeroPadroteActual: optStr('numero_padrote_actual'),
+      nombrePadroteActual: optStr('nombre_padrote_actual'),
+      idToroInseminacionActual: optStr('id_toro_inseminacion_actual'),
+      codigoToroIaActual: optStr('codigo_toro_ia_actual'),
+      nombreToroIaActual: optStr('nombre_toro_ia_actual'),
+      fechaUltimoParto: optStr('fecha_ultimo_parto'),
       ultimoPesoKg: (json['peso_actual_kg'] as num?)?.toDouble() ??
           (json['ultimo_peso_kg'] as num?)?.toDouble() ??
           0.0,
-      fechaUltimoPesaje: json['fecha_ultimo_pesaje']?.toString(),
-      numeroMadre:
-          (numMadreRaw != null && numMadreRaw.isNotEmpty) ? numMadreRaw : null,
-      numeroPadre:
-          (numPadreRaw != null && numPadreRaw.isNotEmpty) ? numPadreRaw : null,
+      fechaUltimoPesaje: optStr('fecha_ultimo_pesaje'),
+      numeroMadre: optStr('numero_madre'),
+      numeroPadre: optStr('numero_padre'),
       retiroLecheHasta: retLeche,
       retiroCarneHasta: retCarne,
       enRetiroLeche: activoLeche,
@@ -449,11 +717,24 @@ class AnimalCache {
         'hierro': hierro,
         'nombre_alias': nombreAlias,
         'sexo': sexo,
+        'fecha_nacimiento': fechaNacimiento,
         'id_raza': idRaza,
         'nombre_raza': nombreRaza,
+        'id_lote': idLote,
+        'nombre_lote': nombreLote,
         'proposito': proposito,
-        'condicion_fisiologica': condicionFisiologica,
+        'condicion_fisiologica':
+            ReglasZootecnicas.normalizarCondicion(condicionFisiologica),
         'esta_prenada': estaPrenada ? 1 : 0,
+        'fecha_ultimo_servicio': fechaUltimoServicio,
+        'tipo_servicio_actual': tipoServicioActual,
+        'id_padrote_actual': idPadroteActual,
+        'numero_padrote_actual': numeroPadroteActual,
+        'nombre_padrote_actual': nombrePadroteActual,
+        'id_toro_inseminacion_actual': idToroInseminacionActual,
+        'codigo_toro_ia_actual': codigoToroIaActual,
+        'nombre_toro_ia_actual': nombreToroIaActual,
+        'fecha_ultimo_parto': fechaUltimoParto,
         'ultimo_peso_kg': ultimoPesoKg,
         'numero_madre': numeroMadre,
         'numero_padre': numeroPadre,
@@ -646,14 +927,25 @@ class ResumenEjecutivoAdmin {
             esCritica: true,
           ),
         );
-      } else if (a.condicionFisiologica.toLowerCase().contains('seca') &&
-          a.estaPrenada) {
+      } else if (a.porParir240) {
         alertas.add(
           AlertaPrioritaria(
             titulo:
-                'Vaca #${a.numeroIdentificador} (${a.nombreAlias}) • Vaca Seca (Preñada)',
+                'Vaca #${a.numeroIdentificador}${a.nombreAlias.isNotEmpty ? ' (${a.nombreAlias})' : ''} • Por Parir (${a.diasPrenez} d)',
+            descripcion:
+                'Supera los 240 días de preñez. Preparar potrero de maternidad.',
+            etiquetaDerecha: '> 240 d',
+            esCritica: true,
+          ),
+        );
+      } else if (a.esVacaEscotera && a.estaPrenada) {
+        alertas.add(
+          AlertaPrioritaria(
+            titulo:
+                'Vaca #${a.numeroIdentificador}${a.nombreAlias.isNotEmpty ? ' (${a.nombreAlias})' : ''} • Vaca Escotera (Preñada)',
             descripcion: 'Descanso de ubre activo previo al parto.',
-            etiquetaDerecha: 'Gestación',
+            etiquetaDerecha:
+                a.diasPrenez != null ? '${a.diasPrenez} d' : 'Gestación',
             esCritica: false,
           ),
         );
@@ -1091,6 +1383,7 @@ class RegistroPesajeItem {
     String? fechaUltimoPesajeIso,
     required String fechaNuevaIso,
     required String condicionActual,
+    String? sexo,
   }) {
     int dias = 30;
     if (fechaUltimoPesajeIso != null && fechaUltimoPesajeIso.length >= 10) {
@@ -1117,14 +1410,24 @@ class RegistroPesajeItem {
       desempeno = 'Estancado';
     }
 
+    final condNorm = ReglasZootecnicas.normalizarCondicion(condicionActual);
+    final sexoInferido = sexo ??
+        ((condNorm == 'Becerro' ||
+                condNorm == 'Maute' ||
+                condNorm == 'Novillo / Torete' ||
+                condNorm == 'Toro' ||
+                condNorm == 'Toro Reproductor')
+            ? 'Macho'
+            : 'Hembra');
+    final nuevaCond = ReglasZootecnicas.promoverCondicionPorPeso(
+      sexo: sexoInferido,
+      condicionActual: condNorm,
+      pesoKg: pesoActualKg,
+    );
     String? sugerencia;
-    final cLow = condicionActual.toLowerCase();
-    if (cLow.contains('becerr') && pesoActualKg >= 180) {
+    if (nuevaCond != condNorm) {
       sugerencia =
-          'Umbral de destete alcanzado (≥ 180 kg): evaluar paso a Maute/Mauta.';
-    } else if (cLow.contains('maut') && pesoActualKg >= 350) {
-      sugerencia =
-          'Umbral de levante alcanzado (≥ 350 kg): evaluar paso a Novillo/Novilla.';
+          '⚡ Ascenso automático al guardar: pasará de $condNorm → $nuevaCond (${pesoActualKg.toStringAsFixed(0)} kg).';
     }
 
     return (dias, gdp, desempeno, sugerencia);
@@ -1170,6 +1473,7 @@ class DatosCriaDraft {
   final String sexo; // 'Hembra' | 'Macho'
   final String idRaza;
   final String nombreRaza;
+  final String? idLote;
   final double pesoNacerKg;
 
   const DatosCriaDraft({
@@ -1180,6 +1484,7 @@ class DatosCriaDraft {
     required this.sexo,
     required this.idRaza,
     required this.nombreRaza,
+    this.idLote,
     required this.pesoNacerKg,
   });
 
@@ -1190,6 +1495,7 @@ class DatosCriaDraft {
         'nombre_alias': nombreAlias.trim(),
         'sexo': sexo,
         'id_raza': idRaza,
+        if (idLote != null && idLote!.trim().isNotEmpty) 'id_lote': idLote,
         'peso_nacer_kg': pesoNacerKg,
       };
 }
@@ -1209,8 +1515,12 @@ class EventoReproductivoItem {
   final String numeroHembra;
   final String nombreHembra;
   final String tipoEvento;
+  final String? tipoServicio;
   final String? numeroMacho;
   final String? nombreMacho;
+  final String? idToroInseminacion;
+  final String? codigoToroIa;
+  final String? nombreToroIa;
   final String fechaEvento;
   final String resultado;
   final String? fechaEstimadaParto;
@@ -1225,8 +1535,12 @@ class EventoReproductivoItem {
     required this.numeroHembra,
     required this.nombreHembra,
     required this.tipoEvento,
+    this.tipoServicio,
     this.numeroMacho,
     this.nombreMacho,
+    this.idToroInseminacion,
+    this.codigoToroIa,
+    this.nombreToroIa,
     required this.fechaEvento,
     required this.resultado,
     this.fechaEstimadaParto,
@@ -1299,15 +1613,28 @@ class EventoReproductivoItem {
     final rawCria = json['numero_cria']?.toString();
     final rawParto = json['fecha_estimada_parto']?.toString();
     final rawSecado = json['fecha_alerta_secado']?.toString();
+    final rawTipoSrv = json['tipo_servicio']?.toString();
+    final rawIdTia = json['id_toro_inseminacion']?.toString();
+    final rawCodTia = json['codigo_pajuela_ia']?.toString() ??
+        json['codigo_toro_ia']?.toString();
+    final rawNomTia = json['nombre_toro_ia']?.toString();
     return EventoReproductivoItem(
       idEventoReproductivo:
           json['id_evento_reproductivo']?.toString() ?? '',
       numeroHembra: json['numero_hembra']?.toString() ?? '',
       nombreHembra: json['nombre_hembra']?.toString() ?? 'Hembra',
       tipoEvento: json['tipo_evento']?.toString() ?? '',
+      tipoServicio:
+          (rawTipoSrv != null && rawTipoSrv.isNotEmpty) ? rawTipoSrv : null,
       numeroMacho:
           (rawMacho != null && rawMacho.isNotEmpty) ? rawMacho : null,
       nombreMacho: json['nombre_macho']?.toString(),
+      idToroInseminacion:
+          (rawIdTia != null && rawIdTia.isNotEmpty) ? rawIdTia : null,
+      codigoToroIa:
+          (rawCodTia != null && rawCodTia.isNotEmpty) ? rawCodTia : null,
+      nombreToroIa:
+          (rawNomTia != null && rawNomTia.isNotEmpty) ? rawNomTia : null,
       fechaEvento: json['fecha_evento']?.toString() ?? '',
       resultado: json['resultado']?.toString() ?? '',
       fechaEstimadaParto:
@@ -1326,8 +1653,12 @@ class EventoReproductivoItem {
         'numero_hembra': numeroHembra,
         'nombre_hembra': nombreHembra,
         'tipo_evento': tipoEvento,
+        'tipo_servicio': tipoServicio,
         'numero_macho': numeroMacho,
         'nombre_macho': nombreMacho,
+        'id_toro_inseminacion': idToroInseminacion,
+        'codigo_pajuela_ia': codigoToroIa,
+        'nombre_toro_ia': nombreToroIa,
         'fecha_evento': fechaEvento,
         'resultado': resultado,
         'fecha_estimada_parto': fechaEstimadaParto,

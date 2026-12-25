@@ -169,22 +169,44 @@ class FincaRepository {
   List<AnimalCache> buscarEnCorral(
     String query, {
     String filtroChip = 'TODAS',
+    String? filtroLoteId,
   }) {
     Iterable<AnimalCache> base = _mapaPadronPorNumero.values;
 
-    if (filtroChip == 'PARIDAS') {
-      base = base.where(
-        (a) => a.condicionFisiologica.toLowerCase().contains('parida'),
-      );
+    if (filtroLoteId != null && filtroLoteId.isNotEmpty) {
+      if (filtroLoteId == 'SIN_LOTE') {
+        base = base.where((a) => a.idLote == null || a.idLote!.isEmpty);
+      } else {
+        base = base.where((a) => a.idLote == filtroLoteId);
+      }
+    }
+
+    if (filtroChip == 'PARIDAS' || filtroChip == 'PARA_ORDENO') {
+      base = base.where((a) => a.disponibleParaOrdeno);
     } else if (filtroChip == 'RETIRO') {
       base =
           base.where((a) => _retirosActivosSet.contains(a.numeroIdentificador));
     } else if (filtroChip == 'PRENADAS') {
       base = base.where((a) => a.estaPrenada);
+    } else if (filtroChip == 'POR_PARIR_240') {
+      base = base.where((a) => a.porParir240);
+    } else if (filtroChip == 'VACAS_VACIAS') {
+      base = base.where((a) => a.esVacaVacia);
+    } else if (filtroChip == 'NOVILLAS_VACIAS') {
+      base = base.where((a) => a.esNovillaVacia);
+    } else if (filtroChip == 'ESCOTERO') {
+      base = base.where((a) => a.esVacaEscotera);
     } else if (filtroChip == 'MACHOS') {
       base = base.where((a) => a.sexo == 'Macho');
     } else if (filtroChip == 'CRIAS_LEVANTE') {
       base = base.where((a) => a.esCriaOLevante);
+    } else if (filtroChip.startsWith('CAT:')) {
+      final catTarget = filtroChip.substring(4);
+      base = base.where(
+        (a) =>
+            ReglasZootecnicas.normalizarCondicion(a.condicionFisiologica) ==
+            catTarget,
+      );
     }
 
     final clean = query.trim().replaceAll('#', '');
@@ -196,7 +218,9 @@ class FincaRepository {
       return list;
     }
 
-    if (filtroChip == 'TODAS' && _mapaPadronPorNumero.containsKey(clean)) {
+    if (filtroChip == 'TODAS' &&
+        (filtroLoteId == null || filtroLoteId.isEmpty) &&
+        _mapaPadronPorNumero.containsKey(clean)) {
       return [_mapaPadronPorNumero[clean]!];
     }
 
@@ -206,6 +230,7 @@ class FincaRepository {
           a.nombreAlias.toLowerCase().contains(qLower) ||
           a.hierro.toLowerCase().contains(qLower) ||
           a.nombreRaza.toLowerCase().contains(qLower) ||
+          (a.nombreLote?.toLowerCase().contains(qLower) ?? false) ||
           a.condicionFisiologica.toLowerCase().contains(qLower);
     }).toList()
       ..sort((a, b) => a.numeroIdentificador.compareTo(b.numeroIdentificador));
@@ -315,6 +340,52 @@ class FincaRepository {
       base.map((r) => r.toJson()).toList(),
     );
     return base;
+  }
+
+  Future<List<LoteFinca>> leerLotesCacheados() async {
+    final raw = await localDb.leerReferenciaJson('LOTES_CACHE');
+    if (raw == null || raw.isEmpty) return [];
+    final list = jsonDecode(raw) as List<dynamic>;
+    final base = list
+        .map((e) => LoteFinca.fromJson(e as Map<String, dynamic>))
+        .toList();
+    // Recalcular cantidad real desde el padrón en memoria para reflejar altas/movimientos offline
+    return base.map((l) {
+      final count = _mapaPadronPorNumero.values
+          .where((a) => a.idLote == l.idLote)
+          .length;
+      return LoteFinca(
+        idLote: l.idLote,
+        nombreLote: l.nombreLote,
+        tipoLote: l.tipoLote,
+        descripcion: l.descripcion,
+        activo: l.activo,
+        cantidadAnimales: count,
+      );
+    }).toList();
+  }
+
+  Future<void> guardarLotesCache(List<LoteFinca> lotes) async {
+    await localDb.guardarReferenciaJson(
+      'LOTES_CACHE',
+      lotes.map((l) => l.toJson()).toList(),
+    );
+  }
+
+  Future<List<ToroInseminacion>> leerTorosIaCacheados() async {
+    final raw = await localDb.leerReferenciaJson('TOROS_IA_CACHE');
+    if (raw == null || raw.isEmpty) return [];
+    final list = jsonDecode(raw) as List<dynamic>;
+    return list
+        .map((e) => ToroInseminacion.fromJson(e as Map<String, dynamic>))
+        .toList();
+  }
+
+  Future<void> guardarTorosIaCache(List<ToroInseminacion> toros) async {
+    await localDb.guardarReferenciaJson(
+      'TOROS_IA_CACHE',
+      toros.map((t) => t.toJson()).toList(),
+    );
   }
 
   Future<ResumenEjecutivoAdmin?> leerResumenAdminCacheado() async {
@@ -1332,18 +1403,168 @@ class FincaRepository {
     }
   }
 
-  Future<(ConfiguracionFinca, List<RazaBovina>)>
-      sincronizarCacheDesdeServidor() async {
+  Future<(LoteFinca, bool)> crearLoteLocalYRemoto({
+    required String nombreLote,
+    String tipoLote = 'General',
+    String? descripcion,
+    required bool permitirRed,
+  }) async {
+    final limpio = nombreLote.trim();
+    if (limpio.isEmpty) {
+      throw const ApiException('Ingresa un nombre para el lote o potrero.');
+    }
+    final actuales = await leerLotesCacheados();
+    final existente = actuales.where(
+      (l) => l.nombreLote.toLowerCase() == limpio.toLowerCase(),
+    );
+    if (existente.isNotEmpty) {
+      return (existente.first, false);
+    }
+
+    final nuevo = LoteFinca(
+      idLote: 'lot-${_uuid.v4().substring(0, 12)}',
+      nombreLote: limpio,
+      tipoLote: tipoLote.trim().isEmpty ? 'General' : tipoLote.trim(),
+      descripcion:
+          (descripcion != null && descripcion.trim().isNotEmpty)
+              ? descripcion.trim()
+              : null,
+      activo: true,
+      cantidadAnimales: 0,
+    );
+    actuales.add(nuevo);
+    await guardarLotesCache(actuales);
+
+    await encolarOperacionPendiente(
+      tipoOperacion: 'CREAR_LOTE',
+      endpointDestino: '/api/v1/lotes',
+      payload: {
+        'id_lote': nuevo.idLote,
+        'nombre_lote': nuevo.nombreLote,
+        'tipo_lote': nuevo.tipoLote,
+        'descripcion': nuevo.descripcion,
+      },
+    );
+
+    if (permitirRed && await api.verificarSaludServidor()) {
+      await sincronizarColaFifo();
+      return (nuevo, true);
+    }
+    return (nuevo, false);
+  }
+
+  Future<bool> asignarLoteAnimalLocalYRemoto({
+    required AnimalCache animal,
+    LoteFinca? loteDestino,
+    required bool permitirRed,
+  }) async {
+    final actual = _mapaPadronPorNumero[animal.numeroIdentificador] ?? animal;
+    final actualizado = actual.copyWith(
+      idLote: loteDestino?.idLote,
+      nombreLote: loteDestino?.nombreLote,
+      limpiarLote: loteDestino == null,
+    );
+    await localDb.insertarOActualizarAnimalCache(actualizado);
+    _mapaPadronPorNumero[actualizado.numeroIdentificador] = actualizado;
+
+    await encolarOperacionPendiente(
+      tipoOperacion: 'ASIGNAR_LOTE_ANIMAL',
+      endpointDestino: '/api/v1/animales/${actual.idAnimal}/lote',
+      payload: {
+        'id_animal': actual.idAnimal,
+        'numero_identificador': actual.numeroIdentificador,
+        'id_lote': loteDestino?.idLote,
+      },
+    );
+
+    if (permitirRed && await api.verificarSaludServidor()) {
+      await sincronizarColaFifo();
+      return true;
+    }
+    return false;
+  }
+
+  Future<(ToroInseminacion, bool)> crearToroIaLocalYRemoto({
+    required String codigoPajuela,
+    required String nombreToro,
+    required String raza,
+    String? procedencia,
+    int? dosisDisponibles,
+    required bool permitirRed,
+  }) async {
+    final codClean = codigoPajuela.trim();
+    final nomClean = nombreToro.trim();
+    final razaClean = raza.trim();
+    if (codClean.isEmpty || nomClean.isEmpty || razaClean.isEmpty) {
+      throw const ApiException(
+        'Completa código de pajuela, nombre del toro y raza.',
+      );
+    }
+    final actuales = await leerTorosIaCacheados();
+    if (actuales.any(
+      (t) => t.codigoPajuela.toLowerCase() == codClean.toLowerCase(),
+    )) {
+      throw ApiException(
+        'El código de pajuela "$codClean" ya está registrado.',
+        statusCode: 409,
+      );
+    }
+
+    final nuevo = ToroInseminacion(
+      idToroIa: 'tia-${_uuid.v4().substring(0, 12)}',
+      codigoPajuela: codClean,
+      nombreToro: nomClean,
+      raza: razaClean,
+      procedencia:
+          (procedencia != null && procedencia.trim().isNotEmpty)
+              ? procedencia.trim()
+              : null,
+      dosisDisponibles: dosisDisponibles,
+      activo: true,
+    );
+    actuales.add(nuevo);
+    await guardarTorosIaCache(actuales);
+
+    await encolarOperacionPendiente(
+      tipoOperacion: 'CREAR_TORO_IA',
+      endpointDestino: '/api/v1/toros-inseminacion',
+      payload: {
+        'id_toro_ia': nuevo.idToroIa,
+        'codigo_pajuela': nuevo.codigoPajuela,
+        'nombre_toro': nuevo.nombreToro,
+        'raza': nuevo.raza,
+        'procedencia': nuevo.procedencia,
+        'dosis_disponibles': nuevo.dosisDisponibles,
+      },
+    );
+
+    if (permitirRed && await api.verificarSaludServidor()) {
+      await sincronizarColaFifo();
+      return (nuevo, true);
+    }
+    return (nuevo, false);
+  }
+
+  Future<
+      (
+        ConfiguracionFinca,
+        List<RazaBovina>,
+        List<LoteFinca>,
+        List<ToroInseminacion>,
+      )> sincronizarCacheDesdeServidor() async {
     await _asegurarTokenValidoParaSincronizar();
-    final (cfg, razas, padron) = await api.descargarPadronCampo();
+    final (cfg, razas, padron, lotes, torosIa) =
+        await api.descargarPadronCampo();
     await localDb.guardarPadronActivo(padron);
     await localDb.guardarReferenciaJson('PARAMETROS_CAMPO', cfg.toJson());
     await localDb.guardarReferenciaJson(
       'CATALOGO_RAZAS',
       razas.map((r) => r.toJson()).toList(),
     );
+    await guardarLotesCache(lotes);
+    await guardarTorosIaCache(torosIa);
     _reconstruirIndicesEnMemoria(padron);
-    return (cfg, razas);
+    return (cfg, razas, lotes, torosIa);
   }
 
   /// Sincroniza en orden FIFO tanto operaciones administrativas offline como capturas de campo.
@@ -1414,6 +1635,44 @@ class FincaRepository {
             );
             await localDb.eliminarDeCola(op.claveEnvioOrigen);
             subidos++;
+          case 'CREAR_LOTE':
+            try {
+              await api.crearLote(
+                idLote: op.payload['id_lote']?.toString(),
+                nombreLote: op.payload['nombre_lote']?.toString() ?? '',
+                tipoLote: op.payload['tipo_lote']?.toString() ?? 'General',
+                descripcion: op.payload['descripcion']?.toString(),
+              );
+            } on ApiException catch (e) {
+              if (e.statusCode != 409) rethrow;
+            }
+            await localDb.eliminarDeCola(op.claveEnvioOrigen);
+            subidos++;
+          case 'ASIGNAR_LOTE_ANIMAL':
+            await api.asignarLoteAnimal(
+              idAnimal: op.payload['id_animal']?.toString() ??
+                  op.payload['numero_identificador']?.toString() ??
+                  '',
+              idLote: op.payload['id_lote']?.toString(),
+            );
+            await localDb.eliminarDeCola(op.claveEnvioOrigen);
+            subidos++;
+          case 'CREAR_TORO_IA':
+            try {
+              await api.crearToroInseminacion(
+                idToroIa: op.payload['id_toro_ia']?.toString(),
+                codigoPajuela: op.payload['codigo_pajuela']?.toString() ?? '',
+                nombreToro: op.payload['nombre_toro']?.toString() ?? '',
+                raza: op.payload['raza']?.toString() ?? '',
+                procedencia: op.payload['procedencia']?.toString(),
+                dosisDisponibles:
+                    (op.payload['dosis_disponibles'] as num?)?.toInt(),
+              );
+            } on ApiException catch (e) {
+              if (e.statusCode != 409) rethrow;
+            }
+            await localDb.eliminarDeCola(op.claveEnvioOrigen);
+            subidos++;
           case 'CREAR_ANIMAL':
             try {
               await api.crearAnimalManual(
@@ -1423,12 +1682,23 @@ class FincaRepository {
                 hierro: op.payload['hierro']?.toString() ?? '',
                 nombreAlias: op.payload['nombre_alias']?.toString() ?? '',
                 sexo: op.payload['sexo']?.toString() ?? 'Hembra',
+                fechaNacimiento: op.payload['fecha_nacimiento']?.toString(),
                 idRaza: op.payload['id_raza']?.toString() ?? '',
+                idLote: op.payload['id_lote']?.toString(),
                 proposito:
                     op.payload['proposito']?.toString() ?? 'Doble Propósito',
                 condicionFisiologica:
                     op.payload['condicion_fisiologica']?.toString() ?? '',
                 estaPrenada: op.payload['esta_prenada'] == true,
+                fechaUltimoServicio:
+                    op.payload['fecha_ultimo_servicio']?.toString(),
+                tipoServicioActual:
+                    op.payload['tipo_servicio_actual']?.toString(),
+                numeroPadroteServicio:
+                    op.payload['numero_padrote_servicio']?.toString(),
+                idToroInseminacionActual:
+                    op.payload['id_toro_inseminacion_actual']?.toString(),
+                fechaUltimoParto: op.payload['fecha_ultimo_parto']?.toString(),
                 numeroMadre: op.payload['numero_madre']?.toString(),
                 numeroPadre: op.payload['numero_padre']?.toString(),
                 pesoActualKg:
@@ -1560,10 +1830,17 @@ class FincaRepository {
     required String hierro,
     required String nombreAlias,
     required String sexo,
+    String? fechaNacimiento,
     required RazaBovina raza,
+    LoteFinca? lote,
     required String proposito,
     required String condicionFisiologica,
     required bool estaPrenada,
+    String? fechaUltimoServicio,
+    String? tipoServicioActual,
+    AnimalCache? padroteServicio,
+    ToroInseminacion? toroInseminacion,
+    String? fechaUltimoParto,
     String? numeroMadre,
     String? numeroPadre,
     required double pesoActualKg,
@@ -1577,7 +1854,7 @@ class FincaRepository {
     final duplicado = _mapaPadronPorNumero[numClean];
     if (duplicado != null) {
       throw ApiException(
-        'El N° Identificador #$numClean ya está en uso en el rebaño activo por "${duplicado.nombreAlias}".',
+        'El N° Identificador #$numClean ya está en uso en el rebaño activo${duplicado.nombreAlias.isNotEmpty ? ' por "${duplicado.nombreAlias}"' : ''}.',
       );
     }
 
@@ -1594,11 +1871,31 @@ class FincaRepository {
     final hierroFinal = hierro.trim().isEmpty
         ? (cfg.hierroOficial.isEmpty ? 'Hierro Oficial' : cfg.hierroOficial)
         : hierro.trim();
+    final condNorm = ReglasZootecnicas.normalizarCondicion(condicionFisiologica);
     final prenadaNormalizada = ReglasZootecnicas.normalizarPrenez(
       sexo: sexo,
-      condicion: condicionFisiologica,
+      condicion: condNorm,
       valorSolicitado: estaPrenada,
     );
+
+    final fechaNacClean = (fechaNacimiento != null &&
+            fechaNacimiento.trim().length >= 10)
+        ? fechaNacimiento.trim().substring(0, 10)
+        : null;
+    final fechaSrvClean = (prenadaNormalizada &&
+            fechaUltimoServicio != null &&
+            fechaUltimoServicio.trim().length >= 10)
+        ? fechaUltimoServicio.trim().substring(0, 10)
+        : null;
+    final tipoSrvClean = (prenadaNormalizada &&
+            tipoServicioActual != null &&
+            tipoServicioActual.trim().isNotEmpty)
+        ? tipoServicioActual.trim()
+        : null;
+    final fechaPartoClean = (fechaUltimoParto != null &&
+            fechaUltimoParto.trim().length >= 10)
+        ? fechaUltimoParto.trim().substring(0, 10)
+        : null;
 
     final idAnimal = 'ani-${_uuid.v4()}';
     final nuevo = AnimalCache(
@@ -1607,11 +1904,28 @@ class FincaRepository {
       hierro: hierroFinal,
       nombreAlias: nombreAlias.trim(),
       sexo: sexo,
+      fechaNacimiento: fechaNacClean,
       idRaza: raza.idRaza,
       nombreRaza: raza.nombreRaza,
+      idLote: lote?.idLote,
+      nombreLote: lote?.nombreLote,
       proposito: proposito,
-      condicionFisiologica: condicionFisiologica,
+      condicionFisiologica: condNorm,
       estaPrenada: prenadaNormalizada,
+      fechaUltimoServicio: fechaSrvClean,
+      tipoServicioActual: tipoSrvClean,
+      idPadroteActual: prenadaNormalizada ? padroteServicio?.idAnimal : null,
+      numeroPadroteActual:
+          prenadaNormalizada ? padroteServicio?.numeroIdentificador : null,
+      nombrePadroteActual:
+          prenadaNormalizada ? padroteServicio?.nombreAlias : null,
+      idToroInseminacionActual:
+          prenadaNormalizada ? toroInseminacion?.idToroIa : null,
+      codigoToroIaActual:
+          prenadaNormalizada ? toroInseminacion?.codigoPajuela : null,
+      nombreToroIaActual:
+          prenadaNormalizada ? toroInseminacion?.nombreToro : null,
+      fechaUltimoParto: fechaPartoClean,
       ultimoPesoKg: pesoActualKg,
       numeroMadre: (madreClean != null && madreClean.isNotEmpty)
           ? madreClean
@@ -1626,6 +1940,36 @@ class FincaRepository {
     await localDb.insertarOActualizarAnimalCache(nuevo);
     _mapaPadronPorNumero[numClean] = nuevo;
 
+    // Si se registró ya preñada con fecha de salto/IA, reflejar el evento inicial en historial local
+    if (prenadaNormalizada && fechaSrvClean != null) {
+      final (fParto, fSecado, _) =
+          EventoReproductivoItem.proyectarFechasGestacion(
+        fechaServicioIso: fechaSrvClean,
+        diasGestacionRef: cfg.diasGestacionRef,
+        diasAlertaSecado: cfg.diasAlertaSecado,
+      );
+      final evInicial = EventoReproductivoItem(
+        idEventoReproductivo: 'rep-alta-$idAnimal',
+        numeroHembra: numClean,
+        nombreHembra: nuevo.nombreAlias,
+        tipoEvento: 'Inseminación / Monta',
+        tipoServicio: tipoSrvClean ?? 'Monta Natural',
+        numeroMacho: padroteServicio?.numeroIdentificador,
+        nombreMacho: padroteServicio?.nombreAlias,
+        idToroInseminacion: toroInseminacion?.idToroIa,
+        codigoToroIa: toroInseminacion?.codigoPajuela,
+        nombreToroIa: toroInseminacion?.nombreToro,
+        fechaEvento: fechaSrvClean,
+        resultado: 'Preñada registrada al alta',
+        fechaEstimadaParto: fParto,
+        fechaAlertaSecado: fSecado,
+        observaciones: 'Gestación registrada durante el alta en el censo.',
+        pendienteSync: true,
+      );
+      final reproPrevios = await leerReproduccionCacheada();
+      await guardarReproduccionCache([evInicial, ...reproPrevios]);
+    }
+
     await encolarOperacionPendiente(
       tipoOperacion: 'CREAR_ANIMAL',
       endpointDestino: '/api/v1/animales',
@@ -1635,10 +1979,19 @@ class FincaRepository {
         'hierro': hierroFinal,
         'nombre_alias': nuevo.nombreAlias,
         'sexo': sexo,
+        'fecha_nacimiento': fechaNacClean,
         'id_raza': raza.idRaza,
+        'id_lote': lote?.idLote,
         'proposito': proposito,
-        'condicion_fisiologica': condicionFisiologica,
+        'condicion_fisiologica': condNorm,
         'esta_prenada': prenadaNormalizada,
+        'fecha_ultimo_servicio': fechaSrvClean,
+        'tipo_servicio_actual': tipoSrvClean,
+        'numero_padrote_servicio':
+            prenadaNormalizada ? padroteServicio?.numeroIdentificador : null,
+        'id_toro_inseminacion_actual':
+            prenadaNormalizada ? toroInseminacion?.idToroIa : null,
+        'fecha_ultimo_parto': fechaPartoClean,
         'numero_madre': nuevo.numeroMadre,
         'numero_padre': nuevo.numeroPadre,
         'peso_actual_kg': pesoActualKg,
@@ -1667,58 +2020,39 @@ class FincaRepository {
       }
     }
 
-    // Construcción completa en Modo Local (O(1) para genealogía + eventos en cola)
-    final madre = base.numeroMadre != null
-        ? _mapaPadronPorNumero[base.numeroMadre!]
+    // Construcción completa en Modo Local (O(1) para genealogía + cachés de módulos)
+    final actual = _mapaPadronPorNumero[base.numeroIdentificador] ?? base;
+    final madre = actual.numeroMadre != null
+        ? _mapaPadronPorNumero[actual.numeroMadre!]
         : null;
-    final padre = base.numeroPadre != null
-        ? _mapaPadronPorNumero[base.numeroPadre!]
+    final padre = actual.numeroPadre != null
+        ? _mapaPadronPorNumero[actual.numeroPadre!]
         : null;
 
-    final ordenosLocal = <Map<String, dynamic>>[];
-    final pesajesLocal = <Map<String, dynamic>>[];
-    final sanidadLocal = <Map<String, dynamic>>[];
-    final reproLocal = <Map<String, dynamic>>[];
+    final ordenosCache = await leerOrdenosCacheados();
+    final pesajesCache = await leerPesajesCacheados();
+    final sanidadCache = await leerSanidadCacheada();
+    final reproCache = await leerReproduccionCacheada();
 
-    for (final op in _colaFifo) {
-      final p = op.payload;
-      final numRef = p['numero_identificador']?.toString() ??
-          p['numero_hembra']?.toString() ??
-          '';
-      if (numRef.replaceAll('#', '') != base.numeroIdentificador) continue;
-
-      if (op.tipoOperacion == 'ORDENO') {
-        ordenosLocal.add({
-          'fecha_hora': p['fecha_hora'],
-          'jornada': p['jornada'],
-          'cantidad_litros': p['cantidad_litros'],
-          'es_descarte': base.enRetiroLeche,
-          'pendiente_sync': true,
-        });
-      } else if (op.tipoOperacion == 'PESAJE') {
-        pesajesLocal.add({
-          'fecha_pesaje': p['fecha_pesaje'],
-          'peso_kg': p['peso_kg'],
-          'pendiente_sync': true,
-        });
-      } else if (op.tipoOperacion == 'SANIDAD') {
-        sanidadLocal.add({
-          'fecha_aplicacion': p['fecha_aplicacion'],
-          'producto_usado': p['producto_usado'],
-          'pendiente_sync': true,
-        });
-      } else if (op.tipoOperacion == 'REPRODUCCION') {
-        reproLocal.add({
-          'fecha_evento': p['fecha_evento'],
-          'tipo_evento': p['tipo_evento'],
-          'resultado': p['resultado'],
-          'pendiente_sync': true,
-        });
-      }
-    }
+    final ordenosLocal = ordenosCache
+        .where((o) => o.numeroIdentificador == actual.numeroIdentificador)
+        .map((o) => o.toJson())
+        .toList();
+    final pesajesLocal = pesajesCache
+        .where((p) => p.numeroIdentificador == actual.numeroIdentificador)
+        .map((p) => p.toJson())
+        .toList();
+    final sanidadLocal = sanidadCache
+        .where((s) => s.numeroIdentificador == actual.numeroIdentificador)
+        .map((s) => s.toJson())
+        .toList();
+    final reproLocal = reproCache
+        .where((r) => r.numeroHembra == actual.numeroIdentificador)
+        .map((r) => r.toJson())
+        .toList();
 
     return HojaVidaAnimal(
-      animal: base,
+      animal: actual,
       nombreMadre: madre?.nombreAlias,
       nombrePadre: padre?.nombreAlias,
       historialOrdenos: ordenosLocal,
@@ -2148,13 +2482,20 @@ class FincaRepository {
       fechaUltimoPesajeIso: actual.fechaUltimoPesaje,
       fechaNuevaIso: fIso,
       condicionActual: actual.condicionFisiologica,
+      sexo: actual.sexo,
+    );
+
+    final nuevaCondicion = ReglasZootecnicas.promoverCondicionPorPeso(
+      sexo: actual.sexo,
+      condicionActual: actual.condicionFisiologica,
+      pesoKg: nuevoPesoKg,
     );
 
     final item = RegistroPesajeItem(
       idPesaje: 'pes-${_uuid.v4()}',
       numeroIdentificador: actual.numeroIdentificador,
       nombreAlias: actual.nombreAlias,
-      condicionFisiologica: actual.condicionFisiologica,
+      condicionFisiologica: nuevaCondicion,
       fechaPesaje: fIso,
       pesoKg: nuevoPesoKg,
       pesoPrevioKg: actual.ultimoPesoKg,
@@ -2165,6 +2506,7 @@ class FincaRepository {
     );
 
     final animalActualizado = actual.copyWith(
+      condicionFisiologica: nuevaCondicion,
       ultimoPesoKg: nuevoPesoKg,
       fechaUltimoPesaje: fIso,
     );
@@ -2197,7 +2539,9 @@ class FincaRepository {
       registrarEventoReproductivoLocalYRemoto({
     required AnimalCache hembra,
     required String tipoEvento,
+    String? tipoServicio,
     AnimalCache? machoReproductor,
+    ToroInseminacion? toroInseminacion,
     String? codigoPajuelaToroExterno,
     required String fechaEventoIso,
     required String resultado,
@@ -2215,7 +2559,7 @@ class FincaRepository {
     }
     if (!hembraActual.esHembraReproductiva) {
       throw ApiException(
-        '#${hembraActual.numeroIdentificador} (${hembraActual.nombreAlias}) está en etapa "${hembraActual.condicionFisiologica}". Solo novillas de vientre y vacas adultas pueden registrar eventos reproductivos.',
+        '#${hembraActual.numeroIdentificador}${hembraActual.nombreAlias.isNotEmpty ? ' (${hembraActual.nombreAlias})' : ''} está en etapa "${hembraActual.condicionFisiologica}". Solo novillas y vacas adultas pueden registrar eventos reproductivos.',
       );
     }
 
@@ -2224,18 +2568,36 @@ class FincaRepository {
         ? fechaEventoIso.substring(0, 10)
         : DateTime.now().toIso8601String().substring(0, 10);
 
-    String nuevaCondicionMadre = hembraActual.condicionFisiologica;
+    String nuevaCondicionMadre =
+        ReglasZootecnicas.normalizarCondicion(hembraActual.condicionFisiologica);
     bool nuevaPrenadaMadre = hembraActual.estaPrenada;
     String? fechaPartoEst;
     String? fechaSecadoEst;
+    String? nuevaFechaServicio = hembraActual.fechaUltimoServicio;
+    String? nuevoTipoServicio = hembraActual.tipoServicioActual;
+    String? nuevoIdPadrote = hembraActual.idPadroteActual;
+    String? nuevoNumPadrote = hembraActual.numeroPadroteActual;
+    String? nuevoNomPadrote = hembraActual.nombrePadroteActual;
+    String? nuevoIdToroIa = hembraActual.idToroInseminacionActual;
+    String? nuevoCodToroIa = hembraActual.codigoToroIaActual;
+    String? nuevoNomToroIa = hembraActual.nombreToroIaActual;
+    String? nuevaFechaUltimoParto = hembraActual.fechaUltimoParto;
+    bool limpiarServicio = false;
     AnimalCache? criaCreada;
     String? idCriaGenerada;
 
     final numMachoClean = machoReproductor?.numeroIdentificador.trim();
+    final tipoServicioFinal = (tipoServicio != null && tipoServicio.isNotEmpty)
+        ? tipoServicio
+        : (toroInseminacion != null
+            ? 'Inseminación Artificial'
+            : (machoReproductor != null ? 'Monta Natural' : null));
+
     final obsFinal = [
       if (codigoPajuelaToroExterno != null &&
           codigoPajuelaToroExterno.trim().isNotEmpty &&
-          machoReproductor == null)
+          machoReproductor == null &&
+          toroInseminacion == null)
         'Toro/Pajuela: ${codigoPajuelaToroExterno.trim()}',
       if (observaciones != null && observaciones.trim().isNotEmpty)
         observaciones.trim(),
@@ -2246,8 +2608,26 @@ class FincaRepository {
       final resLow = resultado.toLowerCase();
       if (resLow.contains('vacía') || resLow.contains('negativ')) {
         nuevaPrenadaMadre = false;
+        limpiarServicio = true;
       } else {
         nuevaPrenadaMadre = true;
+        nuevaFechaServicio = fIso;
+        nuevoTipoServicio = tipoServicioFinal ?? nuevoTipoServicio;
+        if (machoReproductor != null) {
+          nuevoIdPadrote = machoReproductor.idAnimal;
+          nuevoNumPadrote = machoReproductor.numeroIdentificador;
+          nuevoNomPadrote = machoReproductor.nombreAlias;
+          nuevoIdToroIa = null;
+          nuevoCodToroIa = null;
+          nuevoNomToroIa = null;
+        } else if (toroInseminacion != null) {
+          nuevoIdToroIa = toroInseminacion.idToroIa;
+          nuevoCodToroIa = toroInseminacion.codigoPajuela;
+          nuevoNomToroIa = toroInseminacion.nombreToro;
+          nuevoIdPadrote = null;
+          nuevoNumPadrote = null;
+          nuevoNomPadrote = null;
+        }
         final (fParto, fSecado, _) =
             EventoReproductivoItem.proyectarFechasGestacion(
           fechaServicioIso: fIso,
@@ -2258,10 +2638,11 @@ class FincaRepository {
         fechaSecadoEst = fSecado;
       }
     } else if (tipoEvento == 'Secado') {
-      nuevaCondicionMadre = 'Vaca seca';
+      nuevaCondicionMadre = 'Vaca escotera';
       nuevaPrenadaMadre = true;
     } else if (tipoEvento == 'Aborto') {
       nuevaPrenadaMadre = false;
+      limpiarServicio = true;
     } else if (tipoEvento == 'Parto') {
       if (datosCria == null) {
         throw const ApiException(
@@ -2304,8 +2685,11 @@ class FincaRepository {
         hierro: hierroCria,
         nombreAlias: datosCria.nombreAlias.trim(),
         sexo: datosCria.sexo,
+        fechaNacimiento: fIso,
         idRaza: datosCria.idRaza,
         nombreRaza: datosCria.nombreRaza,
+        idLote: datosCria.idLote ?? hembraActual.idLote,
+        nombreLote: hembraActual.nombreLote,
         proposito: 'Doble Propósito',
         condicionFisiologica: condCria,
         estaPrenada: false,
@@ -2314,7 +2698,7 @@ class FincaRepository {
         numeroMadre: hembraActual.numeroIdentificador,
         numeroPadre: (numMachoClean != null && numMachoClean.isNotEmpty)
             ? numMachoClean
-            : null,
+            : hembraActual.numeroPadroteActual,
         enRetiroLeche: false,
         enRetiroCarne: false,
       );
@@ -2323,14 +2707,26 @@ class FincaRepository {
       await localDb.insertarOActualizarAnimalCache(criaCreada);
       _mapaPadronPorNumero[numCriaClean] = criaCreada;
 
-      // 2. La madre pasa a Vaca parida y queda habilitada de inmediato para ordeño
+      // 2. La madre pasa a Vaca parida, registra fecha_ultimo_parto y queda lista para ordeño
       nuevaCondicionMadre = 'Vaca parida';
       nuevaPrenadaMadre = false;
+      nuevaFechaUltimoParto = fIso;
+      limpiarServicio = true;
     }
 
     final madreActualizada = hembraActual.copyWith(
       condicionFisiologica: nuevaCondicionMadre,
       estaPrenada: nuevaPrenadaMadre,
+      limpiarServicio: limpiarServicio,
+      fechaUltimoServicio: limpiarServicio ? null : nuevaFechaServicio,
+      tipoServicioActual: limpiarServicio ? null : nuevoTipoServicio,
+      idPadroteActual: limpiarServicio ? null : nuevoIdPadrote,
+      numeroPadroteActual: limpiarServicio ? null : nuevoNumPadrote,
+      nombrePadroteActual: limpiarServicio ? null : nuevoNomPadrote,
+      idToroInseminacionActual: limpiarServicio ? null : nuevoIdToroIa,
+      codigoToroIaActual: limpiarServicio ? null : nuevoCodToroIa,
+      nombreToroIaActual: limpiarServicio ? null : nuevoNomToroIa,
+      fechaUltimoParto: nuevaFechaUltimoParto,
     );
     await localDb.insertarOActualizarAnimalCache(madreActualizada);
     _mapaPadronPorNumero[hembraActual.numeroIdentificador] = madreActualizada;
@@ -2340,8 +2736,12 @@ class FincaRepository {
       numeroHembra: hembraActual.numeroIdentificador,
       nombreHembra: hembraActual.nombreAlias,
       tipoEvento: tipoEvento,
+      tipoServicio: tipoServicioFinal,
       numeroMacho: numMachoClean,
       nombreMacho: machoReproductor?.nombreAlias,
+      idToroInseminacion: toroInseminacion?.idToroIa,
+      codigoToroIa: toroInseminacion?.codigoPajuela,
+      nombreToroIa: toroInseminacion?.nombreToro,
       fechaEvento: fIso,
       resultado: resultado.trim(),
       fechaEstimadaParto: fechaPartoEst,
@@ -2362,9 +2762,12 @@ class FincaRepository {
         'id_hembra': hembraActual.idAnimal,
         'numero_hembra': hembraActual.numeroIdentificador,
         'tipo_evento': tipoEvento,
+        'tipo_servicio': ?tipoServicioFinal,
         if (machoReproductor != null) 'id_macho': machoReproductor.idAnimal,
         if (numMachoClean != null && numMachoClean.isNotEmpty)
           'numero_macho': numMachoClean,
+        if (toroInseminacion != null)
+          'id_toro_inseminacion': toroInseminacion.idToroIa,
         'fecha_evento': fIso,
         'resultado': evento.resultado,
         if (obsFinal.isNotEmpty) 'observaciones': obsFinal,

@@ -82,16 +82,43 @@ class CrearRazaRequest(BaseModel):
     nombre_raza: str
 
 
+class CrearLoteRequest(BaseModel):
+    id_lote: Optional[str] = None
+    nombre_lote: str
+    tipo_lote: str = "General"
+    descripcion: Optional[str] = None
+
+
+class AsignarLoteAnimalRequest(BaseModel):
+    id_lote: Optional[str] = None
+
+
+class CrearToroInseminacionRequest(BaseModel):
+    id_toro_ia: Optional[str] = None
+    codigo_pajuela: str
+    nombre_toro: str
+    raza: str
+    procedencia: Optional[str] = None
+    dosis_disponibles: Optional[int] = Field(default=None, ge=0)
+
+
 class CrearAnimalRequest(BaseModel):
     id_animal: Optional[str] = None
     numero_identificador: str
     hierro: Optional[str] = None
     nombre_alias: str = ""
     sexo: str = Field(pattern="^(Hembra|Macho)$")
+    fecha_nacimiento: Optional[IsoDateStr] = None
     id_raza: str
+    id_lote: Optional[str] = None
     proposito: str = "Doble Propósito"
     condicion_fisiologica: str
     esta_prenada: bool = False
+    fecha_ultimo_servicio: Optional[IsoDateStr] = None
+    tipo_servicio_actual: Optional[str] = None
+    numero_padrote_servicio: Optional[str] = None
+    id_toro_inseminacion_actual: Optional[str] = None
+    fecha_ultimo_parto: Optional[IsoDateStr] = None
     numero_madre: Optional[str] = None
     numero_padre: Optional[str] = None
     peso_actual_kg: float = Field(gt=0)
@@ -140,6 +167,7 @@ class DatosCriaParto(BaseModel):
     nombre_alias: str = ""
     sexo: str = Field(pattern="^(Hembra|Macho)$")
     id_raza: str
+    id_lote: Optional[str] = None
     peso_nacer_kg: float = Field(gt=0)
 
 
@@ -148,8 +176,10 @@ class ReproduccionCampoRequest(BaseModel):
     id_hembra: Optional[str] = None
     numero_hembra: Optional[str] = None
     tipo_evento: str
+    tipo_servicio: Optional[str] = None
     id_macho: Optional[str] = None
     numero_macho: Optional[str] = None
+    id_toro_inseminacion: Optional[str] = None
     fecha_evento: IsoDateStr
     resultado: str
     observaciones: Optional[str] = None

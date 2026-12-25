@@ -28,7 +28,7 @@ class LocalSqliteService {
 
     _db = await openDatabase(
       fullPath,
-      version: 2,
+      version: 3,
       onOpen: (db) async {
         // MEJ-14: Habilitar modo WAL para lecturas concurrentes rápidas y menor latencia de disco
         try {
@@ -43,11 +43,23 @@ class LocalSqliteService {
             hierro TEXT NOT NULL,
             nombre_alias TEXT NOT NULL,
             sexo TEXT NOT NULL,
+            fecha_nacimiento TEXT,
             id_raza TEXT,
             nombre_raza TEXT NOT NULL,
+            id_lote TEXT,
+            nombre_lote TEXT,
             proposito TEXT DEFAULT 'Doble Propósito',
             condicion_fisiologica TEXT NOT NULL,
             esta_prenada INTEGER,
+            fecha_ultimo_servicio TEXT,
+            tipo_servicio_actual TEXT,
+            id_padrote_actual TEXT,
+            numero_padrote_actual TEXT,
+            nombre_padrote_actual TEXT,
+            id_toro_inseminacion_actual TEXT,
+            codigo_toro_ia_actual TEXT,
+            nombre_toro_ia_actual TEXT,
+            fecha_ultimo_parto TEXT,
             ultimo_peso_kg REAL NOT NULL,
             numero_madre TEXT,
             numero_padre TEXT,
@@ -97,6 +109,34 @@ class LocalSqliteService {
               await db.execute(col);
             } catch (_) {}
           }
+        }
+        if (oldVersion < 3) {
+          for (final col in [
+            "ALTER TABLE cache_padron_activo ADD COLUMN fecha_nacimiento TEXT;",
+            "ALTER TABLE cache_padron_activo ADD COLUMN id_lote TEXT;",
+            "ALTER TABLE cache_padron_activo ADD COLUMN nombre_lote TEXT;",
+            "ALTER TABLE cache_padron_activo ADD COLUMN fecha_ultimo_servicio TEXT;",
+            "ALTER TABLE cache_padron_activo ADD COLUMN tipo_servicio_actual TEXT;",
+            "ALTER TABLE cache_padron_activo ADD COLUMN id_padrote_actual TEXT;",
+            "ALTER TABLE cache_padron_activo ADD COLUMN numero_padrote_actual TEXT;",
+            "ALTER TABLE cache_padron_activo ADD COLUMN nombre_padrote_actual TEXT;",
+            "ALTER TABLE cache_padron_activo ADD COLUMN id_toro_inseminacion_actual TEXT;",
+            "ALTER TABLE cache_padron_activo ADD COLUMN codigo_toro_ia_actual TEXT;",
+            "ALTER TABLE cache_padron_activo ADD COLUMN nombre_toro_ia_actual TEXT;",
+            "ALTER TABLE cache_padron_activo ADD COLUMN fecha_ultimo_parto TEXT;",
+          ]) {
+            try {
+              await db.execute(col);
+            } catch (_) {}
+          }
+          try {
+            await db.execute(
+              "UPDATE cache_padron_activo SET condicion_fisiologica = 'Vaca escotera' WHERE condicion_fisiologica = 'Vaca seca';",
+            );
+            await db.execute(
+              "UPDATE cache_padron_activo SET condicion_fisiologica = 'Novilla' WHERE condicion_fisiologica = 'Novilla de vientre';",
+            );
+          } catch (_) {}
         }
       },
     );

@@ -390,16 +390,18 @@ void main() {
       ),
     );
 
-    // 1. Reglas zootécnicas de preñez
+    // 1. Reglas zootécnicas Rev 4.0 de preñez y normalización
     expect(ReglasZootecnicas.admitePrenez('Macho', 'Toro Reproductor'), isFalse);
     expect(ReglasZootecnicas.admitePrenez('Hembra', 'Becerra'), isFalse);
+    expect(ReglasZootecnicas.normalizarCondicion('Vaca seca'), 'Vaca escotera');
+    expect(ReglasZootecnicas.normalizarCondicion('Novilla de vientre'), 'Novilla');
     expect(
       ReglasZootecnicas.normalizarPrenez(
         sexo: 'Hembra',
-        condicion: 'Vaca seca',
+        condicion: 'Vaca escotera',
         valorSolicitado: false,
       ),
-      isTrue,
+      isFalse,
     );
 
     final razaCarora = vm.razas.first;
@@ -731,16 +733,16 @@ void main() {
     expect(evMonta.fechaAlertaSecado, '2026-10-10');
     expect(vm.repo.obtenerAnimalPorNumeroO1('088')?.estaPrenada, isTrue);
 
-    // 3. Secado actualiza condición fisiológica a Vaca seca
+    // 3. Secado actualiza condición fisiológica a Vaca escotera (Rev 4.0)
     await vm.registrarEventoReproductivo(
       hembra: vm.repo.obtenerAnimalPorNumeroO1('088')!,
       tipoEvento: 'Secado',
       fechaEventoIso: '2026-10-10',
-      resultado: 'Secado pre-parto iniciado (Vaca seca)',
+      resultado: 'Secado pre-parto iniciado (Vaca escotera)',
     );
     expect(
       vm.repo.obtenerAnimalPorNumeroO1('088')?.condicionFisiologica,
-      'Vaca seca',
+      'Vaca escotera',
     );
 
     // 4. Parto con alta automática de cría: madre pasa a Vaca parida y cría entra al padrón

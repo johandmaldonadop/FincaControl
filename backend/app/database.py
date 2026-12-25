@@ -437,6 +437,73 @@ def ensure_multifinca_schema() -> None:
                 "CREATE UNIQUE INDEX IF NOT EXISTS uq_numero_id_activo ON ANIMALES(id_finca, numero_identificador) WHERE estado_actual = 'Activo';"
             )
 
+            # Tablas 15 y 16 (Rev 4.0): LOTES y TOROS_INSEMINACION aisladas por id_finca
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS LOTES (
+                    id_lote TEXT PRIMARY KEY,
+                    id_finca TEXT NOT NULL DEFAULT 'finca-01',
+                    nombre_lote TEXT NOT NULL,
+                    tipo_lote TEXT NOT NULL DEFAULT 'General',
+                    descripcion TEXT,
+                    activo INTEGER NOT NULL DEFAULT 1 CHECK (activo IN (0, 1)),
+                    creado_en INTEGER NOT NULL
+                );
+                """
+            )
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_lotes_finca ON LOTES(id_finca, activo);"
+            )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS TOROS_INSEMINACION (
+                    id_toro_ia TEXT PRIMARY KEY,
+                    id_finca TEXT NOT NULL DEFAULT 'finca-01',
+                    codigo_pajuela TEXT NOT NULL,
+                    nombre_toro TEXT NOT NULL,
+                    raza TEXT NOT NULL,
+                    procedencia TEXT,
+                    dosis_disponibles INTEGER,
+                    activo INTEGER NOT NULL DEFAULT 1 CHECK (activo IN (0, 1)),
+                    creado_en INTEGER NOT NULL
+                );
+                """
+            )
+            conn.execute(
+                "CREATE UNIQUE INDEX IF NOT EXISTS uq_toro_ia_finca_codigo ON TOROS_INSEMINACION(id_finca, LOWER(codigo_pajuela));"
+            )
+
+            # Columnas Rev 4.0 en ANIMALES y EVENTOS_REPRODUCTIVOS (idempotente)
+            cols_ani = {r["name"] for r in conn.fetch_all("PRAGMA table_info(ANIMALES);")}
+            for col_name, col_type in [
+                ("fecha_nacimiento", "TEXT"),
+                ("id_lote", "TEXT"),
+                ("fecha_ultimo_servicio", "TEXT"),
+                ("tipo_servicio_actual", "TEXT"),
+                ("id_padrote_actual", "TEXT"),
+                ("id_toro_inseminacion_actual", "TEXT"),
+                ("fecha_ultimo_parto", "TEXT"),
+            ]:
+                if cols_ani and col_name not in cols_ani:
+                    conn.execute(f"ALTER TABLE ANIMALES ADD COLUMN {col_name} {col_type};")
+
+            cols_rep = {r["name"] for r in conn.fetch_all("PRAGMA table_info(EVENTOS_REPRODUCTIVOS);")}
+            for col_name, col_type in [
+                ("tipo_servicio", "TEXT"),
+                ("id_toro_inseminacion", "TEXT"),
+            ]:
+                if cols_rep and col_name not in cols_rep:
+                    conn.execute(f"ALTER TABLE EVENTOS_REPRODUCTIVOS ADD COLUMN {col_name} {col_type};")
+
+            # Migración de etiquetas fisiológicas normalizadas sin perder registros
+            if cols_ani:
+                conn.execute(
+                    "UPDATE ANIMALES SET condicion_fisiologica = 'Vaca escotera' WHERE condicion_fisiologica = 'Vaca seca';"
+                )
+                conn.execute(
+                    "UPDATE ANIMALES SET condicion_fisiologica = 'Novilla' WHERE condicion_fisiologica = 'Novilla de vientre';"
+                )
+
             # Sembrar catálogo base de razas si estuviera vacío
             cnt_razas = conn.fetch_one("SELECT COUNT(*) AS total FROM CATALOGO_RAZAS")
             if cnt_razas and int(cnt_razas["total"]) == 0:

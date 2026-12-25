@@ -332,16 +332,118 @@ class ApiService {
     return RazaBovina.fromJson(data['raza'] as Map<String, dynamic>);
   }
 
+  Future<List<LoteFinca>> listarLotes() async {
+    final res = await _client
+        .get(Uri.parse('$_baseUrl/api/v1/lotes'), headers: _headers())
+        .timeout(const Duration(seconds: 8));
+    final data = _decodeResponse(res);
+    final list = (data['lotes'] as List<dynamic>?) ?? [];
+    return list
+        .map((e) => LoteFinca.fromJson(e as Map<String, dynamic>))
+        .toList();
+  }
+
+  Future<LoteFinca> crearLote({
+    String? idLote,
+    required String nombreLote,
+    String tipoLote = 'General',
+    String? descripcion,
+  }) async {
+    final res = await _client
+        .post(
+          Uri.parse('$_baseUrl/api/v1/lotes'),
+          headers: _headers(),
+          body: jsonEncode({
+            'id_lote': idLote,
+            'nombre_lote': nombreLote.trim(),
+            'tipo_lote': tipoLote.trim(),
+            'descripcion': descripcion?.trim(),
+          }),
+        )
+        .timeout(const Duration(seconds: 8));
+    final data = _decodeResponse(res);
+    return LoteFinca.fromJson(data['lote'] as Map<String, dynamic>);
+  }
+
+  Future<void> asignarLoteAnimal({
+    required String idAnimal,
+    String? idLote,
+  }) async {
+    final res = await _client
+        .patch(
+          Uri.parse(
+            '$_baseUrl/api/v1/animales/${Uri.encodeComponent(idAnimal)}/lote',
+          ),
+          headers: _headers(),
+          body: jsonEncode({
+            'id_lote': (idLote != null && idLote.trim().isNotEmpty)
+                ? idLote.trim()
+                : null,
+          }),
+        )
+        .timeout(const Duration(seconds: 8));
+    _decodeResponse(res);
+  }
+
+  Future<List<ToroInseminacion>> listarTorosInseminacion() async {
+    final res = await _client
+        .get(
+          Uri.parse('$_baseUrl/api/v1/toros-inseminacion'),
+          headers: _headers(),
+        )
+        .timeout(const Duration(seconds: 8));
+    final data = _decodeResponse(res);
+    final list = (data['toros_inseminacion'] as List<dynamic>?) ?? [];
+    return list
+        .map((e) => ToroInseminacion.fromJson(e as Map<String, dynamic>))
+        .toList();
+  }
+
+  Future<ToroInseminacion> crearToroInseminacion({
+    String? idToroIa,
+    required String codigoPajuela,
+    required String nombreToro,
+    required String raza,
+    String? procedencia,
+    int? dosisDisponibles,
+  }) async {
+    final res = await _client
+        .post(
+          Uri.parse('$_baseUrl/api/v1/toros-inseminacion'),
+          headers: _headers(),
+          body: jsonEncode({
+            'id_toro_ia': idToroIa,
+            'codigo_pajuela': codigoPajuela.trim(),
+            'nombre_toro': nombreToro.trim(),
+            'raza': raza.trim(),
+            'procedencia': procedencia?.trim(),
+            'dosis_disponibles': dosisDisponibles,
+          }),
+        )
+        .timeout(const Duration(seconds: 8));
+    final data = _decodeResponse(res);
+    return ToroInseminacion.fromJson(
+      data['toro_inseminacion'] as Map<String, dynamic>,
+    );
+  }
+
   Future<void> crearAnimalManual({
     String? idAnimal,
     required String numeroIdentificador,
     required String hierro,
     required String nombreAlias,
     required String sexo,
+    String? fechaNacimiento,
     required String idRaza,
+    String? idLote,
     required String proposito,
     required String condicionFisiologica,
     required bool estaPrenada,
+    String? fechaUltimoServicio,
+    String? tipoServicioActual,
+    String? numeroPadroteServicio,
+    String? idToroInseminacionActual,
+    String? fechaUltimoParto,
     String? numeroMadre,
     String? numeroPadre,
     required double pesoActualKg,
@@ -356,10 +458,35 @@ class ApiService {
             'hierro': hierro,
             'nombre_alias': nombreAlias,
             'sexo': sexo,
+            'fecha_nacimiento':
+                (fechaNacimiento != null && fechaNacimiento.isNotEmpty)
+                    ? fechaNacimiento
+                    : null,
             'id_raza': idRaza,
+            'id_lote': (idLote != null && idLote.isNotEmpty) ? idLote : null,
             'proposito': proposito,
             'condicion_fisiologica': condicionFisiologica,
             'esta_prenada': estaPrenada,
+            'fecha_ultimo_servicio':
+                (fechaUltimoServicio != null && fechaUltimoServicio.isNotEmpty)
+                    ? fechaUltimoServicio
+                    : null,
+            'tipo_servicio_actual':
+                (tipoServicioActual != null && tipoServicioActual.isNotEmpty)
+                    ? tipoServicioActual
+                    : null,
+            'numero_padrote_servicio': (numeroPadroteServicio != null &&
+                    numeroPadroteServicio.isNotEmpty)
+                ? numeroPadroteServicio
+                : null,
+            'id_toro_inseminacion_actual': (idToroInseminacionActual != null &&
+                    idToroInseminacionActual.isNotEmpty)
+                ? idToroInseminacionActual
+                : null,
+            'fecha_ultimo_parto':
+                (fechaUltimoParto != null && fechaUltimoParto.isNotEmpty)
+                    ? fechaUltimoParto
+                    : null,
             'numero_madre': (numeroMadre != null && numeroMadre.isNotEmpty)
                 ? numeroMadre
                 : null,
@@ -586,8 +713,14 @@ class ApiService {
         .toList();
   }
 
-  Future<(ConfiguracionFinca, List<RazaBovina>, List<AnimalCache>)>
-      descargarPadronCampo() async {
+  Future<
+      (
+        ConfiguracionFinca,
+        List<RazaBovina>,
+        List<AnimalCache>,
+        List<LoteFinca>,
+        List<ToroInseminacion>,
+      )> descargarPadronCampo() async {
     final res = await _client
         .get(
           Uri.parse('$_baseUrl/api/v1/campo/padron-activo'),
@@ -601,6 +734,8 @@ class ApiService {
     );
     final razasRaw = (data['catalogo_razas'] as List<dynamic>?) ?? [];
     final padronRaw = (data['padron_activo'] as List<dynamic>?) ?? [];
+    final lotesRaw = (data['lotes'] as List<dynamic>?) ?? [];
+    final torosIaRaw = (data['toros_inseminacion'] as List<dynamic>?) ?? [];
 
     final razas = razasRaw
         .map((e) => RazaBovina.fromJson(e as Map<String, dynamic>))
@@ -608,8 +743,14 @@ class ApiService {
     final padron = padronRaw
         .map((e) => AnimalCache.fromApiJson(e as Map<String, dynamic>))
         .toList();
+    final lotes = lotesRaw
+        .map((e) => LoteFinca.fromJson(e as Map<String, dynamic>))
+        .toList();
+    final torosIa = torosIaRaw
+        .map((e) => ToroInseminacion.fromJson(e as Map<String, dynamic>))
+        .toList();
 
-    return (cfg, razas, padron);
+    return (cfg, razas, padron, lotes, torosIa);
   }
 
   Future<List<Map<String, dynamic>>> sincronizarColaLote(

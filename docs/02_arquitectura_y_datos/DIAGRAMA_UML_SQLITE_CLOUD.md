@@ -556,3 +556,45 @@ BEGIN
     WHERE id_animal = NEW.id_animal;
 END;
 ```
+
+---
+
+## 5. 🆕 Extensión del Esquema Rev 4.0 (Multi-Finca `id_finca` + Tablas 15 y 16)
+
+El esquema oficial en SQLite Cloud incorpora aislamiento **Multi-Finca (`id_finca`)** en todas las tablas operativas, unicidad global insensible a mayúsculas en `USUARIOS(LOWER(identificador_acceso))`, las **10 condiciones fisiológicas normalizadas** (`Becerra, Mauta, Novilla, Vaca parida, Vaca escotera` | `Becerro, Maute, Novillo / Torete, Toro, Toro Reproductor`) y **2 nuevas tablas** (total **16 tablas**):
+
+### 5.1. Nuevas Columnas en `ANIMALES`
+| Columna | Tipo SQLite | Restricción | Descripción |
+| :--- | :--- | :--- | :--- |
+| `id_finca` | `TEXT` | `NOT NULL DEFAULT 'finca-01'` | Aislamiento Multi-Finca (índice único activo por `(id_finca, numero_identificador)`). |
+| `fecha_nacimiento` | `TEXT` | `NULLABLE` | Fecha ISO (`YYYY-MM-DD`) opcional en alta manual y automática al registrar un parto. |
+| `id_lote` | `TEXT` | `FK -> LOTES.id_lote NULLABLE` | Ubicación física actual del ejemplar (**Ubicar lote**). |
+| `fecha_ultimo_servicio` | `TEXT` | `NULLABLE` | Fecha de salto o inseminación para calcular **Tiempo de preñez** y alerta **`> 240 días`**. |
+| `tipo_servicio_actual` | `TEXT` | `NULLABLE` | `'Monta Natural'` o `'Inseminación Artificial'`. |
+| `id_padrote_actual` | `TEXT` | `FK -> ANIMALES.id_animal NULLABLE` | Padrote macho utilizado en monta natural. |
+| `id_toro_inseminacion_actual` | `TEXT` | `FK -> TOROS_INSEMINACION.id_toro_ia NULLABLE` | Toro / pajuela utilizada en inseminación artificial. |
+| `fecha_ultimo_parto` | `TEXT` | `NULLABLE` | Fecha del último parto para calcular **Tiempo de vaca vacía post-parto**. |
+
+### 5.2. Tabla 15: `LOTES` (Ubicación y Conteo por Lote / Potrero)
+| Columna | Tipo SQLite | Restricción | Descripción |
+| :--- | :--- | :--- | :--- |
+| `id_lote` | `TEXT` | `PK` | UUID v4 del lote. |
+| `id_finca` | `TEXT` | `NOT NULL` | Finca propietaria del lote. |
+| `nombre_lote` | `TEXT` | `NOT NULL` | Nombre del lote o potrero (ej. *Lote Ordeño 1*, *Escotero*, *Maternidad*). |
+| `tipo_lote` | `TEXT` | `NOT NULL DEFAULT 'General'` | Categoría operativa del lote. |
+| `descripcion` | `TEXT` | `NULLABLE` | Observaciones o ubicación física. |
+| `activo` | `INTEGER` | `NOT NULL DEFAULT 1` | Borrado lógico. |
+| `creado_en` | `INTEGER` | `NOT NULL` | Timestamp UNIX. |
+
+### 5.3. Tabla 16: `TOROS_INSEMINACION` (Catálogo de Toros / Pajuelas IA)
+| Columna | Tipo SQLite | Restricción | Descripción |
+| :--- | :--- | :--- | :--- |
+| `id_toro_ia` | `TEXT` | `PK` | UUID v4 del registro de toro/pajuela. |
+| `id_finca` | `TEXT` | `NOT NULL` | Finca propietaria del catálogo. |
+| `codigo_pajuela` | `TEXT` | `NOT NULL` | Código de pajuela o registro del toro (único por finca). |
+| `nombre_toro` | `TEXT` | `NOT NULL` | Nombre comercial del toro reproductor externo. |
+| `raza` | `TEXT` | `NOT NULL` | Raza o cruce del toro. |
+| `procedencia` | `TEXT` | `NULLABLE` | Casa comercial, centro genético o ganadería de origen. |
+| `dosis_disponibles` | `INTEGER` | `NULLABLE` | Inventario referencial de pajuelas en termo (opcional). |
+| `activo` | `INTEGER` | `NOT NULL DEFAULT 1` | Estado activo. |
+| `creado_en` | `INTEGER` | `NOT NULL` | Timestamp UNIX. |

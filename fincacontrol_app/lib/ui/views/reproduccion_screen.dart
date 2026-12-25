@@ -15,12 +15,16 @@ class ReproduccionScreen extends StatefulWidget {
 }
 
 class _ReproduccionScreenState extends State<ReproduccionScreen> {
-  int _tabIndex = 0; // 0: Registrar, 1: Gestantes y Secado, 2: Historial
+  int _tabIndex = 0; // 0: Registrar, 1: Control Reproductivo, 2: Historial
+  String _subFiltroControl =
+      'GESTANTES'; // 'GESTANTES' | 'POR_PARIR_240' | 'VACAS_VACIAS' | 'NOVILLAS_VACIAS' | 'ESCOTERO'
 
   String _filtroHembra = '';
   AnimalCache? _hembraSeleccionada;
   String _tipoEvento = 'Inseminación / Monta';
+  String _tipoServicio = 'Monta Natural';
   AnimalCache? _toroSeleccionado;
+  ToroInseminacion? _toroIaSeleccionado;
   final _pajuelaCtrl = TextEditingController();
   late final TextEditingController _fechaCtrl;
   bool _prenezPositiva = true;
@@ -98,16 +102,104 @@ class _ReproduccionScreenState extends State<ReproduccionScreen> {
     }
   }
 
+  Future<void> _dialogoNuevoToroIa() async {
+    final codCtrl = TextEditingController();
+    final nomCtrl = TextEditingController();
+    final razaCtrl = TextEditingController(text: 'Brahman');
+    final procCtrl = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('🧪 Nuevo Toro de Inseminación'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: codCtrl,
+                autofocus: true,
+                textCapitalization: TextCapitalization.characters,
+                decoration: const InputDecoration(
+                  labelText: 'Código de Pajuela *',
+                  hintText: 'Ej: GYR-402',
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: nomCtrl,
+                textCapitalization: TextCapitalization.words,
+                decoration: const InputDecoration(
+                  labelText: 'Nombre del Toro *',
+                  hintText: 'Ej: Sultán IA',
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: razaCtrl,
+                textCapitalization: TextCapitalization.words,
+                decoration: const InputDecoration(labelText: 'Raza *'),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: procCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Procedencia / Casa Genética (Opcional)',
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancelar'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Guardar'),
+          ),
+        ],
+      ),
+    );
+    if (ok == true &&
+        codCtrl.text.trim().isNotEmpty &&
+        nomCtrl.text.trim().isNotEmpty) {
+      try {
+        final (toro, _) = await widget.vm.crearToroInseminacion(
+          codigoPajuela: codCtrl.text.trim(),
+          nombreToro: nomCtrl.text.trim(),
+          raza: razaCtrl.text.trim().isEmpty ? 'Mestizo' : razaCtrl.text.trim(),
+          procedencia: procCtrl.text.trim(),
+        );
+        if (mounted) {
+          setState(() => _toroIaSeleccionado = toro);
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                '✅ Toro IA "${toro.nombreToro}" (${toro.codigoPajuela}) registrado.',
+              ),
+            ),
+          );
+        }
+      } catch (e) {
+        if (mounted) {
+          ScaffoldMessenger.of(context)
+              .showSnackBar(SnackBar(content: Text('🚫 $e')));
+        }
+      }
+    }
+  }
+
   String _construirResultadoActual() {
     switch (_tipoEvento) {
       case 'Inseminación / Monta':
-        return 'Servicio registrado (Gestación proyectada)';
+        return '$_tipoServicio registrada (Gestación proyectada)';
       case 'Diagnóstico Preñez':
         return _prenezPositiva
             ? 'Positiva (Gestante confirmada)'
             : 'Vacía / Negativa';
       case 'Secado':
-        return 'Secado pre-parto iniciado (Vaca seca)';
+        return 'Secado pre-parto iniciado (Vaca escotera)';
       case 'Parto':
         return _tipoParto;
       case 'Celo':
@@ -125,7 +217,7 @@ class _ReproduccionScreenState extends State<ReproduccionScreen> {
     if (hembra == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('⚠️ Selecciona primero la vaca o novilla de vientre.'),
+          content: Text('⚠️ Selecciona primero la vaca o novilla.'),
         ),
       );
       return;
@@ -164,16 +256,23 @@ class _ReproduccionScreenState extends State<ReproduccionScreen> {
         sexo: _sexoCria,
         idRaza: razaObj.idRaza,
         nombreRaza: razaObj.nombreRaza,
+        idLote: hembra.idLote,
         pesoNacerKg: peso,
       );
     }
+
+    final usaIA = _tipoEvento == 'Inseminación / Monta' &&
+        _tipoServicio == 'Inseminación Artificial';
 
     setState(() => _guardando = true);
     try {
       final (evento, cria, enNube) = await vm.registrarEventoReproductivo(
         hembra: hembra,
         tipoEvento: _tipoEvento,
-        machoReproductor: _toroSeleccionado,
+        tipoServicio:
+            _tipoEvento == 'Inseminación / Monta' ? _tipoServicio : null,
+        machoReproductor: usaIA ? null : _toroSeleccionado,
+        toroInseminacion: usaIA ? _toroIaSeleccionado : null,
         codigoPajuelaToroExterno: _pajuelaCtrl.text.trim(),
         fechaEventoIso: _fechaCtrl.text.trim(),
         resultado: _construirResultadoActual(),
@@ -199,7 +298,7 @@ class _ReproduccionScreenState extends State<ReproduccionScreen> {
           ? 'sincronizado en SQLite Cloud'
           : 'guardado en Teléfono (Cola FIFO)';
       final msg = cria != null
-          ? '🐮 Parto registrado: #${hembra.numeroIdentificador} pasó a Vaca parida y se dio de alta a #${cria.numeroIdentificador} (${cria.nombreAlias} • ${cria.condicionFisiologica}) — $sufijoSync.'
+          ? '🐮 Parto registrado: #${hembra.numeroIdentificador} pasó a Vaca parida y se dio de alta a #${cria.numeroIdentificador} (${cria.condicionFisiologica}) — $sufijoSync.'
           : '🧬 ${evento.tipoEvento} de #${evento.numeroHembra} $sufijoSync.';
 
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
@@ -221,12 +320,9 @@ class _ReproduccionScreenState extends State<ReproduccionScreen> {
     final vm = widget.vm;
     final padron = vm.repo.listaPadronMemoria;
     final hembrasRepro = padron.where((a) => a.esHembraReproductiva).toList();
-    final torosActivos = padron.where((a) => a.esToroReproductor).toList();
-    final gestantes =
-        hembrasRepro.where((a) => a.estaPrenada).toList();
-    final vacasSecas = hembrasRepro
-        .where((a) => a.condicionFisiologica.toLowerCase() == 'vaca seca')
-        .toList();
+    final torosActivos = padron.where((a) => a.sexo == 'Macho').toList();
+    final gestantes = hembrasRepro.where((a) => a.estaPrenada).toList();
+    final vacasEscoteras = vm.ganadoEscotero;
 
     return RefreshIndicator(
       onRefresh: vm.refrescarVistaActual,
@@ -250,7 +346,7 @@ class _ReproduccionScreenState extends State<ReproduccionScreen> {
                     ),
                     SizedBox(height: 2),
                     Text(
-                      'Control de montas, gestación, secado pre-parto y alta automática de crías',
+                      'Montas, inseminación, preñez (>240 d), vacías, escotero y partos',
                       style: TextStyle(
                         fontSize: 13.5,
                         color: AgroColors.textMuted,
@@ -298,7 +394,7 @@ class _ReproduccionScreenState extends State<ReproduccionScreen> {
                   onTap: () => setState(() => _tabIndex = 0),
                 ),
                 _TabPill(
-                  label: '🤰 Gestantes (${gestantes.length})',
+                  label: '📊 Control (${gestantes.length})',
                   activo: _tabIndex == 1,
                   onTap: () => setState(() => _tabIndex = 1),
                 ),
@@ -315,7 +411,7 @@ class _ReproduccionScreenState extends State<ReproduccionScreen> {
           if (_tabIndex == 0)
             _buildTabRegistrar(vm, hembrasRepro, torosActivos)
           else if (_tabIndex == 1)
-            _buildTabGestantesYSecado(vm, gestantes, vacasSecas)
+            _buildTabGestantesYSecado(vm, gestantes, vacasEscoteras)
           else
             _buildTabHistorial(vm),
         ],
@@ -584,51 +680,147 @@ class _ReproduccionScreenState extends State<ReproduccionScreen> {
               ],
 
               if (mostrarSelectorToro) ...[
-                const SizedBox(height: 14),
-                DropdownButtonFormField<String>(
-                  initialValue: _toroSeleccionado?.idAnimal ?? '',
-                  isExpanded: true,
-                  decoration: InputDecoration(
-                    labelText: _tipoEvento == 'Parto'
-                        ? 'Padre / Reproductor de la Cría (Opcional)'
-                        : 'Toro Reproductor del Censo (Genealogía por N° ID)',
-                  ),
-                  items: [
-                    const DropdownMenuItem<String>(
-                      value: '',
-                      child: Text('Sin toro del censo / Pajuela externa'),
+                if (_tipoEvento == 'Inseminación / Monta') ...[
+                  const SizedBox(height: 14),
+                  const Text(
+                    'Tipo de Servicio:',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w700,
+                      color: AgroColors.textMain,
                     ),
-                    ...torosActivos.map(
-                      (t) => DropdownMenuItem<String>(
-                        value: t.idAnimal,
-                        child: Text(
-                          '#${t.numeroIdentificador} - ${t.nombreAlias} (${t.nombreRaza})',
-                          overflow: TextOverflow.ellipsis,
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _OptionCardButton(
+                          label: '🐂 Monta Natural',
+                          activo: _tipoServicio == 'Monta Natural',
+                          onTap: () =>
+                              setState(() => _tipoServicio = 'Monta Natural'),
                         ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: _OptionCardButton(
+                          label: '🧪 Inseminación',
+                          activo: _tipoServicio == 'Inseminación Artificial',
+                          onTap: () => setState(
+                            () => _tipoServicio = 'Inseminación Artificial',
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+                const SizedBox(height: 12),
+                if (_tipoEvento == 'Inseminación / Monta' &&
+                    _tipoServicio == 'Inseminación Artificial') ...[
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: DropdownButtonFormField<String>(
+                          key: ValueKey(
+                            'rep_tia_${vm.torosInseminacion.length}_${_toroIaSeleccionado?.idToroIa}',
+                          ),
+                          initialValue: vm.torosInseminacion.any(
+                            (t) =>
+                                t.idToroIa == _toroIaSeleccionado?.idToroIa,
+                          )
+                              ? _toroIaSeleccionado!.idToroIa
+                              : '',
+                          isExpanded: true,
+                          decoration: const InputDecoration(
+                            labelText: 'Toro de Inseminación (Catálogo IA)',
+                          ),
+                          items: [
+                            const DropdownMenuItem<String>(
+                              value: '',
+                              child: Text('Seleccionar toro IA / pajuela...'),
+                            ),
+                            ...vm.torosInseminacion.map(
+                              (t) => DropdownMenuItem<String>(
+                                value: t.idToroIa,
+                                child: Text(
+                                  '${t.codigoPajuela} • ${t.nombreToro} (${t.raza})',
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            ),
+                          ],
+                          onChanged: (val) {
+                            setState(() {
+                              _toroIaSeleccionado = (val == null || val.isEmpty)
+                                  ? null
+                                  : vm.torosInseminacion
+                                      .where((t) => t.idToroIa == val)
+                                      .firstOrNull;
+                            });
+                          },
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      SizedBox(
+                        height: 54,
+                        child: OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(
+                            minimumSize: const Size(92, 54),
+                            padding: const EdgeInsets.symmetric(horizontal: 10),
+                          ),
+                          onPressed: _dialogoNuevoToroIa,
+                          icon: const Icon(Icons.add, size: 16),
+                          label: const Text('IA'),
+                        ),
+                      ),
+                    ],
+                  ),
+                ] else ...[
+                  DropdownButtonFormField<String>(
+                    initialValue: _toroSeleccionado?.idAnimal ?? '',
+                    isExpanded: true,
+                    decoration: InputDecoration(
+                      labelText: _tipoEvento == 'Parto'
+                          ? 'Padre / Reproductor de la Cría (Opcional)'
+                          : 'Padrote Utilizado del Censo (Solo Machos)',
+                    ),
+                    items: [
+                      const DropdownMenuItem<String>(
+                        value: '',
+                        child: Text('Sin toro del censo / Externo'),
+                      ),
+                      ...torosActivos.map(
+                        (t) => DropdownMenuItem<String>(
+                          value: t.idAnimal,
+                          child: Text(
+                            '#${t.numeroIdentificador}${t.nombreAlias.isNotEmpty ? ' - ${t.nombreAlias}' : ''} (${t.condicionFisiologica})',
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ),
+                    ],
+                    onChanged: (val) {
+                      setState(() {
+                        if (val == null || val.isEmpty) {
+                          _toroSeleccionado = null;
+                        } else {
+                          _toroSeleccionado = torosActivos
+                              .where((t) => t.idAnimal == val)
+                              .firstOrNull;
+                        }
+                      });
+                    },
+                  ),
+                  if (_toroSeleccionado == null) ...[
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: _pajuelaCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Código / Nombre de Toro Externo (Opcional)',
+                        hintText: 'Ej. Pajuela Girolando GYR-402',
                       ),
                     ),
                   ],
-                  onChanged: (val) {
-                    setState(() {
-                      if (val == null || val.isEmpty) {
-                        _toroSeleccionado = null;
-                      } else {
-                        _toroSeleccionado = torosActivos
-                            .where((t) => t.idAnimal == val)
-                            .firstOrNull;
-                      }
-                    });
-                  },
-                ),
-                if (_toroSeleccionado == null) ...[
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: _pajuelaCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Código de Pajuela / Toro Externo (Opcional)',
-                      hintText: 'Ej. Pajuela Girolando GYR-402',
-                    ),
-                  ),
                 ],
                 if (alertaEndogamia != null) ...[
                   const SizedBox(height: 12),
@@ -726,7 +918,7 @@ class _ReproduccionScreenState extends State<ReproduccionScreen> {
                     border: Border.all(color: AgroColors.warningBorder),
                   ),
                   child: const Text(
-                    '🛑 Al confirmar el Secado, la hembra cambiará automáticamente a condición "Vaca seca" para descanso mamario pre-parto y saldrá de la planilla de ordeño activo.',
+                    '🛑 Al confirmar el Secado, la hembra cambiará automáticamente a condición "Vaca escotera" para descanso mamario pre-parto y saldrá de la planilla de ordeño activo.',
                     style: TextStyle(
                       fontSize: 13.2,
                       fontWeight: FontWeight.w700,
@@ -922,52 +1114,104 @@ class _ReproduccionScreenState extends State<ReproduccionScreen> {
   Widget _buildTabGestantesYSecado(
     AppViewModel vm,
     List<AnimalCache> gestantes,
-    List<AnimalCache> vacasSecas,
+    List<AnimalCache> vacasEscoteras,
   ) {
     final hoyIso = DateTime.now().toIso8601String().substring(0, 10);
+    final porParir = vm.vacasPorParir240;
+    final vacasVacias = vm.vacasVacias;
+    final novillasVacias = vm.novillasVacias;
+
+    List<AnimalCache> listaActiva;
+    String mensajeVacio;
+    switch (_subFiltroControl) {
+      case 'POR_PARIR_240':
+        listaActiva = porParir;
+        mensajeVacio =
+            'Ninguna hembra supera los 240 días de preñez en este momento.';
+      case 'VACAS_VACIAS':
+        listaActiva = vacasVacias;
+        mensajeVacio = 'No hay vacas vacías pendientes de servicio.';
+      case 'NOVILLAS_VACIAS':
+        listaActiva = novillasVacias;
+        mensajeVacio = 'No hay novillas vacías registradas.';
+      case 'ESCOTERO':
+        listaActiva = vacasEscoteras;
+        mensajeVacio = 'No hay ganado en categoría Vaca escotera para revisar.';
+      default:
+        listaActiva = gestantes;
+        mensajeVacio =
+            'No hay vacas ni novillas marcadas como gestantes en este momento.';
+    }
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // Resumen rápido de parámetros reproductivos
+        // Selector de Listados Reproductivos Rev 4.0
         Container(
-          padding: const EdgeInsets.all(15),
+          padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
             color: Colors.white,
             borderRadius: BorderRadius.circular(16),
             border: Border.all(color: AgroColors.borderMedium),
           ),
-          child: Wrap(
-            spacing: 16,
-            runSpacing: 8,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                '🤰 Gestantes: ${gestantes.length}',
-                style: const TextStyle(
+              const Text(
+                '📊 Control Reproductivo del Rebaño',
+                style: TextStyle(
+                  fontSize: 14.5,
                   fontWeight: FontWeight.w800,
-                  color: AgroColors.primaryDark,
+                  color: AgroColors.textMain,
                 ),
               ),
-              Text(
-                '🛑 En Secado: ${vacasSecas.length}',
-                style: const TextStyle(
-                  fontWeight: FontWeight.w800,
-                  color: AgroColors.warningText,
-                ),
-              ),
-              Text(
-                '⚙️ Ciclo finca: ${vm.configuracion.diasGestacionRef} d gestación / secado -${vm.configuracion.diasAlertaSecado} d',
-                style: const TextStyle(
-                  fontSize: 13,
-                  color: AgroColors.textMuted,
-                  fontWeight: FontWeight.w600,
-                ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  ChoiceChip(
+                    label: Text('🤰 Gestantes (${gestantes.length})'),
+                    selected: _subFiltroControl == 'GESTANTES',
+                    selectedColor: AgroColors.primaryLight,
+                    onSelected: (_) =>
+                        setState(() => _subFiltroControl = 'GESTANTES'),
+                  ),
+                  ChoiceChip(
+                    label: Text('🔔 Por parir >240d (${porParir.length})'),
+                    selected: _subFiltroControl == 'POR_PARIR_240',
+                    selectedColor: AgroColors.warningBg,
+                    onSelected: (_) =>
+                        setState(() => _subFiltroControl = 'POR_PARIR_240'),
+                  ),
+                  ChoiceChip(
+                    label: Text('🐄 Vacas vacías (${vacasVacias.length})'),
+                    selected: _subFiltroControl == 'VACAS_VACIAS',
+                    selectedColor: AgroColors.primaryLight,
+                    onSelected: (_) =>
+                        setState(() => _subFiltroControl = 'VACAS_VACIAS'),
+                  ),
+                  ChoiceChip(
+                    label: Text('🐮 Novillas vacías (${novillasVacias.length})'),
+                    selected: _subFiltroControl == 'NOVILLAS_VACIAS',
+                    selectedColor: AgroColors.primaryLight,
+                    onSelected: (_) =>
+                        setState(() => _subFiltroControl = 'NOVILLAS_VACIAS'),
+                  ),
+                  ChoiceChip(
+                    label: Text('🔍 Escotero (${vacasEscoteras.length})'),
+                    selected: _subFiltroControl == 'ESCOTERO',
+                    selectedColor: AgroColors.warningBg,
+                    onSelected: (_) =>
+                        setState(() => _subFiltroControl = 'ESCOTERO'),
+                  ),
+                ],
               ),
             ],
           ),
         ),
         const SizedBox(height: 14),
-        if (gestantes.isEmpty)
+        if (listaActiva.isEmpty)
           Container(
             padding: const EdgeInsets.all(20),
             decoration: BoxDecoration(
@@ -975,13 +1219,13 @@ class _ReproduccionScreenState extends State<ReproduccionScreen> {
               borderRadius: BorderRadius.circular(16),
               border: Border.all(color: AgroColors.borderSubtle),
             ),
-            child: const Text(
-              'No hay vacas ni novillas marcadas como gestantes en este momento. Registra una monta o diagnóstico positivo en la pestaña "Registrar".',
-              style: TextStyle(color: AgroColors.textMuted, fontSize: 14.5),
+            child: Text(
+              mensajeVacio,
+              style: const TextStyle(color: AgroColors.textMuted, fontSize: 14),
             ),
           )
         else
-          ...gestantes.map((g) {
+          ...listaActiva.map((g) {
             final ultimoEv = vm.historialReproduccion
                 .where(
                   (e) =>
@@ -989,22 +1233,23 @@ class _ReproduccionScreenState extends State<ReproduccionScreen> {
                       e.fechaEstimadaParto != null,
                 )
                 .firstOrNull;
-            final esSeca =
-                g.condicionFisiologica.toLowerCase() == 'vaca seca';
-            final requiereSecadoPronto = !esSeca &&
+            final esEscotera = g.esVacaEscotera;
+            final requiereSecadoPronto = !esEscotera &&
+                g.estaPrenada &&
                 ultimoEv?.fechaAlertaSecado != null &&
                 ultimoEv!.fechaAlertaSecado!.compareTo(hoyIso) <= 0;
+            final alertaCard = g.porParir240 ||
+                requiereSecadoPronto ||
+                (esEscotera && !g.estaPrenada);
 
             return Container(
               margin: const EdgeInsets.only(bottom: 12),
               padding: const EdgeInsets.all(15),
               decoration: BoxDecoration(
-                color: requiereSecadoPronto
-                    ? AgroColors.warningBg
-                    : Colors.white,
+                color: alertaCard ? AgroColors.warningBg : Colors.white,
                 borderRadius: BorderRadius.circular(16),
                 border: Border.all(
-                  color: requiereSecadoPronto
+                  color: alertaCard
                       ? AgroColors.warningBorder
                       : AgroColors.primaryBorder,
                   width: 1.6,
@@ -1017,7 +1262,7 @@ class _ReproduccionScreenState extends State<ReproduccionScreen> {
                     children: [
                       Expanded(
                         child: Text(
-                          '#${g.numeroIdentificador} • ${g.nombreAlias}',
+                          '#${g.numeroIdentificador}${g.nombreAlias.isNotEmpty ? ' • ${g.nombreAlias}' : ''}',
                           style: const TextStyle(
                             fontSize: 16,
                             fontWeight: FontWeight.w800,
@@ -1031,22 +1276,28 @@ class _ReproduccionScreenState extends State<ReproduccionScreen> {
                           vertical: 4,
                         ),
                         decoration: BoxDecoration(
-                          color: esSeca
+                          color: g.porParir240
                               ? AgroColors.warningBg
-                              : AgroColors.primaryLight,
+                              : (g.estaPrenada
+                                  ? AgroColors.primaryLight
+                                  : AgroColors.bgApp),
                           borderRadius: BorderRadius.circular(99),
                           border: Border.all(
-                            color: esSeca
+                            color: g.porParir240
                                 ? AgroColors.warningBorder
                                 : AgroColors.primaryBorder,
                           ),
                         ),
                         child: Text(
-                          esSeca ? '🛑 Vaca Seca' : '🤰 ${g.condicionFisiologica}',
+                          g.estaPrenada
+                              ? (g.diasPrenez != null
+                                  ? '🤰 ${g.diasPrenez} d'
+                                  : '🤰 ${g.condicionFisiologica}')
+                              : '⚪ ${g.condicionFisiologica} (Vacía)',
                           style: TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w800,
-                            color: esSeca
+                            color: g.porParir240
                                 ? AgroColors.warningText
                                 : AgroColors.primaryDark,
                           ),
@@ -1055,9 +1306,24 @@ class _ReproduccionScreenState extends State<ReproduccionScreen> {
                     ],
                   ),
                   const SizedBox(height: 6),
-                  if (ultimoEv != null)
+                  if (g.estaPrenada)
                     Text(
-                      '📅 Parto estimado: ${ultimoEv.fechaEstimadaParto ?? "N/D"}  •  🛑 Secado meta: ${ultimoEv.fechaAlertaSecado ?? "N/D"}',
+                      [
+                        if (g.diasPrenez != null)
+                          '⏱️ ${g.diasPrenez} días de preñez',
+                        if (g.tipoServicioActual != null) g.tipoServicioActual!,
+                        if (ultimoEv?.fechaEstimadaParto != null)
+                          '📅 Parto est: ${ultimoEv!.fechaEstimadaParto}',
+                      ].join(' • ').isNotEmpty
+                          ? [
+                              if (g.diasPrenez != null)
+                                '⏱️ ${g.diasPrenez} días de preñez',
+                              if (g.tipoServicioActual != null)
+                                g.tipoServicioActual!,
+                              if (ultimoEv?.fechaEstimadaParto != null)
+                                '📅 Parto est: ${ultimoEv!.fechaEstimadaParto}',
+                            ].join(' • ')
+                          : 'Gestación activa registrada.',
                       style: const TextStyle(
                         fontSize: 13,
                         fontWeight: FontWeight.w700,
@@ -1065,17 +1331,30 @@ class _ReproduccionScreenState extends State<ReproduccionScreen> {
                       ),
                     )
                   else
-                    const Text(
-                      'Gestación activa registrada desde inventario de censo.',
-                      style: TextStyle(
+                    Text(
+                      g.diasVaciaPostParto != null
+                          ? '⏳ ${g.diasVaciaPostParto} días vacía después del parto (${g.fechaUltimoParto})${g.nombreLote != null ? ' • 📍 ${g.nombreLote}' : ''}'
+                          : 'Sin fecha de último parto registrada${g.nombreLote != null ? ' • 📍 ${g.nombreLote}' : ''}',
+                      style: const TextStyle(
                         fontSize: 13,
+                        fontWeight: FontWeight.w700,
                         color: AgroColors.textMuted,
                       ),
                     ),
-                  if (requiereSecadoPronto) ...[
+                  if (g.porParir240) ...[
                     const SizedBox(height: 6),
                     const Text(
-                      '⚠️ Fecha meta de secado alcanzada: iniciar descanso mamario pre-parto.',
+                      '🔔 Supera los 240 días de preñez: preparar potrero de maternidad.',
+                      style: TextStyle(
+                        fontSize: 12.8,
+                        fontWeight: FontWeight.w800,
+                        color: AgroColors.warningText,
+                      ),
+                    ),
+                  ] else if (esEscotera && !g.estaPrenada) ...[
+                    const SizedBox(height: 6),
+                    const Text(
+                      '🔍 Vaca escotera vacía: revisar palpación o programar servicio.',
                       style: TextStyle(
                         fontSize: 12.8,
                         fontWeight: FontWeight.w800,
@@ -1088,7 +1367,20 @@ class _ReproduccionScreenState extends State<ReproduccionScreen> {
                     spacing: 8,
                     runSpacing: 8,
                     children: [
-                      if (!esSeca)
+                      if (!g.estaPrenada)
+                        ElevatedButton.icon(
+                          style: ElevatedButton.styleFrom(
+                            minimumSize: const Size(140, 40),
+                            padding: const EdgeInsets.symmetric(horizontal: 14),
+                          ),
+                          onPressed: () => _prepararAccionRapida(
+                            g,
+                            'Inseminación / Monta',
+                          ),
+                          icon: const Icon(Icons.favorite_outline, size: 18),
+                          label: const Text('Registrar Servicio'),
+                        ),
+                      if (g.estaPrenada && !esEscotera)
                         OutlinedButton.icon(
                           style: OutlinedButton.styleFrom(
                             minimumSize: const Size(130, 40),
@@ -1098,15 +1390,16 @@ class _ReproduccionScreenState extends State<ReproduccionScreen> {
                           icon: const Icon(Icons.pause_circle_outline, size: 18),
                           label: const Text('Iniciar Secado'),
                         ),
-                      ElevatedButton.icon(
-                        style: ElevatedButton.styleFrom(
-                          minimumSize: const Size(140, 40),
-                          padding: const EdgeInsets.symmetric(horizontal: 14),
+                      if (g.estaPrenada)
+                        ElevatedButton.icon(
+                          style: ElevatedButton.styleFrom(
+                            minimumSize: const Size(140, 40),
+                            padding: const EdgeInsets.symmetric(horizontal: 14),
+                          ),
+                          onPressed: () => _prepararAccionRapida(g, 'Parto'),
+                          icon: const Icon(Icons.pets_rounded, size: 18),
+                          label: const Text('Registrar Parto'),
                         ),
-                        onPressed: () => _prepararAccionRapida(g, 'Parto'),
-                        icon: const Icon(Icons.pets_rounded, size: 18),
-                        label: const Text('Registrar Parto'),
-                      ),
                       TextButton(
                         onPressed: () => mostrarHojaVidaAnimal(context, vm, g),
                         child: const Text('Hoja de Vida'),
@@ -1117,6 +1410,65 @@ class _ReproduccionScreenState extends State<ReproduccionScreen> {
               ),
             );
           }),
+
+        const SizedBox(height: 16),
+        // Catálogo rápido de Toros de Inseminación (Pajuelas)
+        Container(
+          padding: const EdgeInsets.all(15),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: AgroColors.borderMedium),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Flexible(
+                    child: Text(
+                      '🧪 Toros de Inseminación (${vm.torosInseminacion.length})',
+                      style: const TextStyle(
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w800,
+                        color: AgroColors.textMain,
+                      ),
+                    ),
+                  ),
+                  TextButton.icon(
+                    style: TextButton.styleFrom(
+                      minimumSize: const Size(0, 34),
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                    ),
+                    onPressed: _dialogoNuevoToroIa,
+                    icon: const Icon(Icons.add, size: 16),
+                    label: const Text('Registrar Toro IA'),
+                  ),
+                ],
+              ),
+              if (vm.torosInseminacion.isEmpty)
+                const Text(
+                  'Aún no has registrado toros de inseminación (pajuelas) en el catálogo.',
+                  style: TextStyle(fontSize: 13, color: AgroColors.textMuted),
+                )
+              else
+                ...vm.torosInseminacion.map(
+                  (t) => Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Text(
+                      '• ${t.codigoPajuela} — ${t.nombreToro} (${t.raza})${t.procedencia != null ? ' • ${t.procedencia}' : ''}',
+                      style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: AgroColors.textMain,
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
       ],
     );
   }
@@ -1198,6 +1550,21 @@ class _ReproduccionScreenState extends State<ReproduccionScreen> {
                       texto: '🐮 Cría inscrita: #${ev.numeroCria}',
                       bg: AgroColors.successBg,
                       fg: AgroColors.successText,
+                    ),
+                  if (ev.tipoServicio != null)
+                    _MiniBadge(
+                      texto: ev.tipoServicio == 'Inseminación Artificial'
+                          ? '🧪 Inseminación Artificial'
+                          : '🐂 Monta Natural',
+                      bg: AgroColors.primaryLight,
+                      fg: AgroColors.primaryDark,
+                    ),
+                  if (ev.nombreToroIa != null)
+                    _MiniBadge(
+                      texto:
+                          '🧪 ${ev.nombreToroIa}${ev.codigoToroIa != null ? ' (${ev.codigoToroIa})' : ''}',
+                      bg: AgroColors.bgApp,
+                      fg: AgroColors.textMain,
                     ),
                   if (ev.numeroMacho != null)
                     _MiniBadge(

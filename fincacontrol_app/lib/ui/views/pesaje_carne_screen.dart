@@ -55,7 +55,7 @@ class _PesajeCarneScreenState extends State<PesajeCarneScreen> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              sugerencia != null ? '$msgBase\n💡 $sugerencia' : msgBase,
+              sugerencia != null ? '$msgBase\n$sugerencia' : msgBase,
             ),
           ),
         );
@@ -164,6 +164,7 @@ class _PesajeCarneScreenState extends State<PesajeCarneScreen> {
         fechaUltimoPesajeIso: animal.fechaUltimoPesaje,
         fechaNuevaIso: hoyIso,
         condicionActual: animal.condicionFisiologica,
+        sexo: animal.sexo,
       );
     }
 

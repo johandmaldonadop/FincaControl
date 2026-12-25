@@ -212,6 +212,45 @@ def listar_pesajes(
     return {"total": len(rows), "pesajes": rows}
 
 
+def _promover_condicion_por_peso(sexo: str, condicion_actual: str, peso_kg: float) -> str:
+    """
+    Promueve automáticamente la condición fisiológica de animales en crecimiento según su peso vivo.
+    Nunca degrada una etapa ni altera etapas adultas reproductivas (Vaca parida, Vaca escotera, Toro Reproductor).
+    """
+    cond = (condicion_actual or "").strip()
+    if cond == "Vaca seca":
+        cond = "Vaca escotera"
+    elif cond == "Novilla de vientre":
+        cond = "Novilla"
+
+    if sexo == "Hembra":
+        if cond == "Becerra":
+            if peso_kg > 300.0:
+                return "Novilla"
+            if peso_kg >= 180.0:
+                return "Mauta"
+        elif cond == "Mauta" and peso_kg > 300.0:
+            return "Novilla"
+        return cond
+
+    # Machos
+    if cond == "Becerro":
+        if peso_kg >= 450.0:
+            return "Toro"
+        if peso_kg >= 300.0:
+            return "Novillo / Torete"
+        if peso_kg >= 180.0:
+            return "Maute"
+    elif cond == "Maute":
+        if peso_kg >= 450.0:
+            return "Toro"
+        if peso_kg >= 300.0:
+            return "Novillo / Torete"
+    elif cond in {"Novillo", "Novillo / Torete"} and peso_kg >= 450.0:
+        return "Toro"
+    return cond
+
+
 @router.post("/pesajes", status_code=status.HTTP_201_CREATED)
 def registrar_pesaje(body: PesajeCampoRequest, user=Depends(get_current_user)):
     id_finca = user.get("id_finca") or "finca-01"
@@ -222,6 +261,8 @@ def registrar_pesaje(body: PesajeCampoRequest, user=Depends(get_current_user)):
         if body.origen_conectividad == "OFFLINE_SINCRONIZADO"
         else "ONLINE_DIRECTO"
     )
+    condicion_anterior = ""
+    condicion_nueva = ""
 
     try:
         with transaction() as conn:
@@ -257,6 +298,11 @@ def registrar_pesaje(body: PesajeCampoRequest, user=Depends(get_current_user)):
             else:
                 desempeno = "Estancado"
 
+            condicion_anterior = animal["condicion_fisiologica"]
+            condicion_nueva = _promover_condicion_por_peso(
+                animal["sexo"], condicion_anterior, body.peso_kg
+            )
+
             conn.execute(
                 """
                 INSERT INTO REGISTROS_PESAJE (
@@ -281,8 +327,8 @@ def registrar_pesaje(body: PesajeCampoRequest, user=Depends(get_current_user)):
                 ),
             )
             conn.execute(
-                "UPDATE ANIMALES SET peso_actual_kg = ?, actualizado_en = ? WHERE id_animal = ? AND id_finca = ?",
-                (body.peso_kg, ts, animal["id_animal"], id_finca),
+                "UPDATE ANIMALES SET peso_actual_kg = ?, condicion_fisiologica = ?, actualizado_en = ? WHERE id_animal = ? AND id_finca = ?",
+                (body.peso_kg, condicion_nueva, ts, animal["id_animal"], id_finca),
             )
             registrar_auditoria(
                 conn,
@@ -297,6 +343,8 @@ def registrar_pesaje(body: PesajeCampoRequest, user=Depends(get_current_user)):
                     "peso_kg": body.peso_kg,
                     "gdp_kg_dia": gdp,
                     "desempeno": desempeno,
+                    "condicion_anterior": condicion_anterior,
+                    "condicion_actualizada": condicion_nueva,
                 },
                 id_finca=id_finca,
                 origen_conectividad=origen,
@@ -321,6 +369,9 @@ def registrar_pesaje(body: PesajeCampoRequest, user=Depends(get_current_user)):
         "dias_transcurridos": dias,
         "gdp_kg_dia": gdp,
         "desempeno": desempeno,
+        "condicion_anterior": condicion_anterior,
+        "condicion_actualizada": condicion_nueva,
+        "cambio_condicion": condicion_nueva != condicion_anterior,
     }
 
 
@@ -462,10 +513,12 @@ def listar_eventos_reproductivos(
         """
         SELECT er.*, h.numero_identificador AS numero_hembra, h.nombre_alias AS nombre_hembra,
                m.numero_identificador AS numero_macho, m.nombre_alias AS nombre_macho,
+               tia.codigo_pajuela AS codigo_toro_ia, tia.nombre_toro AS nombre_toro_ia,
                c.numero_identificador AS numero_cria, u.nombre_completo AS nombre_usuario
         FROM EVENTOS_REPRODUCTIVOS er
         JOIN ANIMALES h ON h.id_animal = er.id_hembra
         LEFT JOIN ANIMALES m ON m.id_animal = er.id_macho
+        LEFT JOIN TOROS_INSEMINACION tia ON tia.id_toro_ia = er.id_toro_inseminacion
         LEFT JOIN ANIMALES c ON c.id_animal = er.id_cria_generada
         JOIN USUARIOS u ON u.id_usuario = er.id_usuario
         WHERE er.id_finca = ?
@@ -519,24 +572,63 @@ def registrar_evento_reproductivo(body: ReproduccionCampoRequest, user=Depends(g
                 except HTTPException:
                     id_macho = None
 
+            id_toro_ia = None
+            if body.id_toro_inseminacion:
+                tia_row = conn.fetch_one(
+                    "SELECT id_toro_ia FROM TOROS_INSEMINACION WHERE id_finca = ? AND (id_toro_ia = ? OR LOWER(codigo_pajuela) = LOWER(?))",
+                    (id_finca, body.id_toro_inseminacion.strip(), body.id_toro_inseminacion.strip()),
+                )
+                if tia_row:
+                    id_toro_ia = tia_row["id_toro_ia"]
+
+            tipo_servicio = (body.tipo_servicio or "").strip() or (
+                "Inseminación Artificial" if id_toro_ia else ("Monta Natural" if id_macho else None)
+            )
+
             nueva_condicion_madre = hembra["condicion_fisiologica"]
+            if nueva_condicion_madre == "Vaca seca":
+                nueva_condicion_madre = "Vaca escotera"
+            elif nueva_condicion_madre == "Novilla de vientre":
+                nueva_condicion_madre = "Novilla"
+
             nueva_prenada_madre = int(hembra["esta_prenada"])
+            fecha_srv_madre = hembra.get("fecha_ultimo_servicio")
+            tipo_srv_madre = hembra.get("tipo_servicio_actual")
+            padrote_madre = hembra.get("id_padrote_actual")
+            toro_ia_madre = hembra.get("id_toro_inseminacion_actual")
+            fecha_parto_madre = hembra.get("fecha_ultimo_parto")
             id_cria_generada = None
             num_cria = None
 
             if body.tipo_evento in {"Inseminación / Monta", "Diagnóstico Preñez"}:
                 if "vacía" in body.resultado.lower() or "negativ" in body.resultado.lower():
                     nueva_prenada_madre = 0
+                    fecha_srv_madre = None
+                    tipo_srv_madre = None
+                    padrote_madre = None
+                    toro_ia_madre = None
                 else:
                     nueva_prenada_madre = 1
                     f_p = f_ev + timedelta(days=dias_gest)
                     f_parto_est = f_p.isoformat()
                     f_secado_est = (f_p - timedelta(days=dias_sec)).isoformat()
+                    if body.tipo_evento == "Inseminación / Monta" or not fecha_srv_madre:
+                        fecha_srv_madre = f_ev.isoformat()
+                    if tipo_servicio:
+                        tipo_srv_madre = tipo_servicio
+                    if id_macho:
+                        padrote_madre = id_macho
+                    if id_toro_ia:
+                        toro_ia_madre = id_toro_ia
             elif body.tipo_evento == "Secado":
-                nueva_condicion_madre = "Vaca seca"
+                nueva_condicion_madre = "Vaca escotera"
                 nueva_prenada_madre = 1
             elif body.tipo_evento == "Aborto":
                 nueva_prenada_madre = 0
+                fecha_srv_madre = None
+                tipo_srv_madre = None
+                padrote_madre = None
+                toro_ia_madre = None
             elif body.tipo_evento == "Parto":
                 if not body.datos_cria:
                     raise HTTPException(
@@ -565,6 +657,11 @@ def registrar_evento_reproductivo(body: ReproduccionCampoRequest, user=Depends(g
                     id_cria_generada = f"ani-{uuid.uuid4()}"
                 nueva_condicion_madre = "Vaca parida"
                 nueva_prenada_madre = 0
+                fecha_parto_madre = f_ev.isoformat()
+                fecha_srv_madre = None
+                tipo_srv_madre = None
+                padrote_madre = None
+                toro_ia_madre = None
 
             if id_cria_generada and body.datos_cria and num_cria:
                 hierro_cria = (body.datos_cria.hierro or "").strip() or (
@@ -576,13 +673,14 @@ def registrar_evento_reproductivo(body: ReproduccionCampoRequest, user=Depends(g
                     (id_finca, body.datos_cria.id_raza, body.datos_cria.id_raza),
                 )
                 id_raza_final = raza_row["id_raza"] if raza_row else hembra["id_raza"]
+                id_lote_cria = (body.datos_cria.id_lote or "").strip() or hembra.get("id_lote")
                 conn.execute(
                     """
                     INSERT INTO ANIMALES (
                         id_animal, id_finca, numero_identificador, hierro, nombre_alias, sexo,
-                        id_raza, proposito, condicion_fisiologica, esta_prenada,
+                        fecha_nacimiento, id_raza, id_lote, proposito, condicion_fisiologica, esta_prenada,
                         id_madre, id_padre, peso_actual_kg, estado_actual, creado_en, actualizado_en
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, 'Doble Propósito', ?, 0, ?, ?, ?, 'Activo', ?, ?)
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'Doble Propósito', ?, 0, ?, ?, ?, 'Activo', ?, ?)
                     """,
                     (
                         id_cria_generada,
@@ -591,10 +689,12 @@ def registrar_evento_reproductivo(body: ReproduccionCampoRequest, user=Depends(g
                         hierro_cria,
                         body.datos_cria.nombre_alias.strip(),
                         body.datos_cria.sexo,
+                        f_ev.isoformat(),
                         id_raza_final,
+                        id_lote_cria,
                         cond_cria,
                         hembra["id_animal"],
-                        id_macho,
+                        id_macho or hembra.get("id_padrote_actual"),
                         body.datos_cria.peso_nacer_kg,
                         ts,
                         ts,
@@ -605,9 +705,10 @@ def registrar_evento_reproductivo(body: ReproduccionCampoRequest, user=Depends(g
                 """
                 INSERT INTO EVENTOS_REPRODUCTIVOS (
                     id_evento_reproductivo, id_finca, clave_envio_origen, id_hembra, tipo_evento,
-                    id_macho, fecha_evento, resultado, fecha_estimada_parto,
-                    fecha_alerta_secado, id_cria_generada, observaciones, id_usuario, creado_en
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    tipo_servicio, id_macho, id_toro_inseminacion, fecha_evento, resultado,
+                    fecha_estimada_parto, fecha_alerta_secado, id_cria_generada, observaciones,
+                    id_usuario, creado_en
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     id_repro,
@@ -615,7 +716,9 @@ def registrar_evento_reproductivo(body: ReproduccionCampoRequest, user=Depends(g
                     body.clave_envio_origen,
                     hembra["id_animal"],
                     body.tipo_evento,
+                    tipo_servicio,
                     id_macho,
+                    id_toro_ia,
                     f_ev.isoformat(),
                     body.resultado,
                     f_parto_est,
@@ -628,8 +731,30 @@ def registrar_evento_reproductivo(body: ReproduccionCampoRequest, user=Depends(g
             )
 
             conn.execute(
-                "UPDATE ANIMALES SET condicion_fisiologica = ?, esta_prenada = ?, actualizado_en = ? WHERE id_animal = ? AND id_finca = ?",
-                (nueva_condicion_madre, nueva_prenada_madre, ts, hembra["id_animal"], id_finca),
+                """
+                UPDATE ANIMALES
+                SET condicion_fisiologica = ?,
+                    esta_prenada = ?,
+                    fecha_ultimo_servicio = ?,
+                    tipo_servicio_actual = ?,
+                    id_padrote_actual = ?,
+                    id_toro_inseminacion_actual = ?,
+                    fecha_ultimo_parto = ?,
+                    actualizado_en = ?
+                WHERE id_animal = ? AND id_finca = ?
+                """,
+                (
+                    nueva_condicion_madre,
+                    nueva_prenada_madre,
+                    fecha_srv_madre,
+                    tipo_srv_madre,
+                    padrote_madre,
+                    toro_ia_madre,
+                    fecha_parto_madre,
+                    ts,
+                    hembra["id_animal"],
+                    id_finca,
+                ),
             )
 
             registrar_auditoria(

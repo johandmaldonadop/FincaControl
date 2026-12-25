@@ -341,4 +341,23 @@ El **`Administrador`** dispone de dos vistas exclusivas de control gerencial con
    * **Tarjetas de Conteo y Filtros Combinados:** Permite filtrar en tiempo real por **Rol / Autor** (*Administrador* vs. *Trabajador / Operador*), por **Módulo** (*Configuración, Inventario, Producción Carne, Producción Leche, Sanidad, Reproducción, Ventas, Finanzas*), por **Origen de Red** (`🟢 Online` vs. `🟠➔🟢 Offline sincronizado`) y buscar por texto libre (ej. `#104`, `Parto`, `Venta`).
    * **Doble Marca de Tiempo en Registros Offline:** Cuando un trabajador captura un evento sin señal y lo sincroniza horas después, el historial muestra tanto la **Hora real de captura en campo** como la **Hora de recepción en el servidor**, garantizando trazabilidad forense completa.
 
+---
+
+## 🆕 Sección 6: Actualización Operativa Rev 4.0 (Categorías Normalizadas, Lotes, Toros de Inseminación y Trazabilidad Interactiva)
+
+1. **Categorías Fisiológicas Normalizadas (10 etapas):**
+   * **Hembras:** `Becerra`, `Mauta`, `Novilla`, `Vaca parida` (*Para Ordeño*) y `Vaca escotera` *(unifica y elimina `Vaca seca`)*.
+   * **Machos:** `Becerro`, `Maute`, `Novillo / Torete`, `Toro` *(nueva categoría)* y `Toro Reproductor`.
+2. **Transición Automática por Peso en Pesaje en Manga:**
+   * Al registrar un peso, el sistema promueve automáticamente la etapa en animales en crecimiento (`Becerra/o ≥ 180 kg → Mauta/e`, **`Mauta > 300 kg → Novilla`**, `Maute ≥ 300 kg → Novillo / Torete`, `Novillo / Torete ≥ 450 kg → Toro`).
+3. **Registro de Animal Escalable y Preñez Inicial:**
+   * `Nombre / Alias` y `Fecha de Nacimiento` son opcionales (en partos la fecha de nacimiento se guarda automáticamente).
+   * Madre y Padre se eligen mediante **buscadores filtrados por sexo** (Madre = solo hembras; Padre = solo machos o toros de inseminación).
+   * Si se marca `¿Está Preñada? = Sí`, se ingresa ahí mismo **Monta Natural o Inseminación**, **Fecha de salto** y **Padrote / Toro de Inseminación**.
+4. **Lotes, Conteo por Categorías y "Para Ordeño":**
+   * El padrón permite filtrar y ver el conteo exacto por cada una de las 10 categorías, por **Para Ordeño (N)** y por **Lote (N)**, además de reubicar animales desde **Ubicar lote**.
+5. **Control Reproductivo y Hoja de Vida Interactiva:**
+   * En **Reproducción** se administra el **Catálogo de Toros de Inseminación** y los listados de **Vacas por parir (> 240 días)**, **Vacas vacías (días post-parto)**, **Novillas vacías** y **Ganado escotero por revisar**.
+   * En la **Hoja de Vida**, tocar `Ordeños`, `Pesajes`, `Sanidad` o `Reproducción` despliega el historial detallado de ese animal.
+
 [⬆ Volver al Índice](#indice)

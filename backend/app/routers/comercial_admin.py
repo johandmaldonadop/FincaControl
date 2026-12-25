@@ -395,9 +395,13 @@ def obtener_resumen_ejecutivo_admin(admin=Depends(require_admin)):
 
     alertas_secado = fetch_all(
         """
-        SELECT id_animal, numero_identificador, nombre_alias, condicion_fisiologica
+        SELECT id_animal, numero_identificador, nombre_alias, condicion_fisiologica,
+               esta_prenada, fecha_ultimo_servicio
         FROM ANIMALES
-        WHERE id_finca = ? AND estado_actual = 'Activo' AND condicion_fisiologica = 'Vaca seca'
+        WHERE id_finca = ?
+          AND estado_actual = 'Activo'
+          AND condicion_fisiologica = 'Vaca escotera'
+          AND esta_prenada = 1
         """,
         (id_finca,),
     )

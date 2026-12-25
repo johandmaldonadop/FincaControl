@@ -36,6 +36,7 @@ class _HojaVidaModalBody extends StatefulWidget {
 class _HojaVidaModalBodyState extends State<_HojaVidaModalBody> {
   HojaVidaAnimal? _hoja;
   bool _cargando = true;
+  String? _tabHistorialSeleccionado;
 
   @override
   void initState() {
@@ -50,6 +51,85 @@ class _HojaVidaModalBodyState extends State<_HojaVidaModalBody> {
         _hoja = res;
         _cargando = false;
       });
+    }
+  }
+
+  Future<void> _abrirDialogoUbicarLote(AnimalCache a) async {
+    final lotes = widget.vm.lotes;
+    String seleccion = a.idLote ?? '';
+    final confirmado = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setM) => AlertDialog(
+          title: Text('📍 Ubicar #${a.numeroIdentificador} en Lote'),
+          content: lotes.isEmpty
+              ? const Text(
+                  'Aún no has creado lotes o potreros. Crea uno desde la pantalla de Censo.',
+                )
+              : DropdownButtonFormField<String>(
+                  initialValue: lotes.any((l) => l.idLote == seleccion)
+                      ? seleccion
+                      : '',
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Seleccionar Lote / Potrero',
+                  ),
+                  items: [
+                    const DropdownMenuItem(
+                      value: '',
+                      child: Text('Sin lote asignado'),
+                    ),
+                    ...lotes.map(
+                      (l) => DropdownMenuItem(
+                        value: l.idLote,
+                        child: Text(
+                          '📍 ${l.nombreLote} (${l.cantidadAnimales})',
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ),
+                  ],
+                  onChanged: (v) => setM(() => seleccion = v ?? ''),
+                ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancelar'),
+            ),
+            if (lotes.isNotEmpty)
+              ElevatedButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: const Text('Guardar Ubicación'),
+              ),
+          ],
+        ),
+      ),
+    );
+
+    if (confirmado == true) {
+      final loteDestino =
+          lotes.where((l) => l.idLote == seleccion).firstOrNull;
+      try {
+        await widget.vm.asignarLoteAnimal(
+          animal: a,
+          loteDestino: loteDestino,
+        );
+        await _cargar();
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                '✅ #${a.numeroIdentificador} ubicado en ${loteDestino?.nombreLote ?? "Sin lote"}.',
+              ),
+            ),
+          );
+        }
+      } catch (e) {
+        if (mounted) {
+          ScaffoldMessenger.of(context)
+              .showSnackBar(SnackBar(content: Text('🚫 $e')));
+        }
+      }
     }
   }
 
@@ -280,8 +360,6 @@ class _HojaVidaModalBodyState extends State<_HojaVidaModalBody> {
     final a = _hoja?.animal ?? widget.animalBase;
     final admitePrenez =
         ReglasZootecnicas.admitePrenez(a.sexo, a.condicionFisiologica);
-    final textoPrenez =
-        !admitePrenez ? 'No aplica' : (a.estaPrenada ? 'Sí (Gestante)' : 'Vacía');
 
     return DraggableScrollableSheet(
       expand: false,
@@ -402,14 +480,14 @@ class _HojaVidaModalBodyState extends State<_HojaVidaModalBody> {
 
             const SizedBox(height: 16),
 
-            // Ficha Técnica 2x2 (Hierro vs. Peso vs. Propósito vs. Preñez)
+            // Ficha Técnica (Hierro, Peso, Propósito, Preñez, Nacimiento y Lote)
             GridView.count(
               crossAxisCount: 2,
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
               mainAxisSpacing: 10,
               crossAxisSpacing: 10,
-              childAspectRatio: 2.05,
+              childAspectRatio: 1.72,
               children: [
                 _DatoFicha(
                   etiqueta: '🔥 Hierro (Propiedad)',
@@ -420,17 +498,107 @@ class _HojaVidaModalBodyState extends State<_HojaVidaModalBody> {
                   valor: '${a.ultimoPesoKg.toStringAsFixed(1)} kg',
                 ),
                 _DatoFicha(
+                  etiqueta: '🎂 Fecha Nacimiento',
+                  valor: a.fechaNacimiento ?? 'Sin registro',
+                ),
+                _DatoFicha(
+                  etiqueta: '📍 Lote / Potrero',
+                  valor: a.nombreLote ?? 'Sin lote asignado',
+                ),
+                _DatoFicha(
                   etiqueta: '🎯 Propósito',
                   valor: a.proposito,
                 ),
                 _DatoFicha(
-                  etiqueta: '🤰 ¿Está Preñada?',
-                  valor: textoPrenez,
+                  etiqueta: '🤰 Estado Reproductivo',
+                  valor: !admitePrenez
+                      ? 'No aplica'
+                      : (a.estaPrenada
+                          ? (a.diasPrenez != null
+                              ? 'Preñada (${a.diasPrenez} d)'
+                              : 'Sí (Gestante)')
+                          : (a.diasVaciaPostParto != null
+                              ? 'Vacía (${a.diasVaciaPostParto} d post-parto)'
+                              : 'Vacía')),
                 ),
               ],
             ),
 
-            const SizedBox(height: 18),
+            const SizedBox(height: 10),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                style: TextButton.styleFrom(
+                  minimumSize: const Size(0, 36),
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                ),
+                onPressed: () => _abrirDialogoUbicarLote(a),
+                icon: const Icon(Icons.location_on_outlined, size: 18),
+                label: Text(
+                  a.nombreLote != null
+                      ? 'Cambiar Lote (${a.nombreLote})'
+                      : 'Ubicar en Lote / Potrero',
+                  style: const TextStyle(fontWeight: FontWeight.w800),
+                ),
+              ),
+            ),
+
+            if (a.estaPrenada &&
+                (a.fechaUltimoServicio != null ||
+                    a.numeroPadroteActual != null ||
+                    a.nombreToroIaActual != null)) ...[
+              const SizedBox(height: 8),
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: a.porParir240
+                      ? AgroColors.warningBg
+                      : AgroColors.successBg,
+                  borderRadius: BorderRadius.circular(13),
+                  border: Border.all(
+                    color: a.porParir240
+                        ? AgroColors.warningBorder
+                        : AgroColors.successBorder,
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      a.porParir240
+                          ? '🔔 Por parir (> 240 días de preñez)'
+                          : '🤰 Detalle de Gestación Actual',
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w800,
+                        color: a.porParir240
+                            ? AgroColors.warningText
+                            : AgroColors.successText,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      [
+                        if (a.fechaUltimoServicio != null)
+                          'Salto/IA: ${a.fechaUltimoServicio}',
+                        if (a.tipoServicioActual != null) a.tipoServicioActual!,
+                        if (a.numeroPadroteActual != null)
+                          'Padrote: #${a.numeroPadroteActual}${a.nombrePadroteActual != null && a.nombrePadroteActual!.isNotEmpty ? ' (${a.nombrePadroteActual})' : ''}',
+                        if (a.nombreToroIaActual != null)
+                          'Toro IA: ${a.nombreToroIaActual} (${a.codigoToroIaActual ?? ''})',
+                      ].join(' • '),
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        color: AgroColors.textMain,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+
+            const SizedBox(height: 16),
 
             // Árbol Genealógico por N° Identificador
             Container(
@@ -477,9 +645,9 @@ class _HojaVidaModalBodyState extends State<_HojaVidaModalBody> {
 
             const SizedBox(height: 18),
 
-            // Resumen de Historial
+            // Resumen de Historial Interactivo (Tocar cada categoría despliega sus eventos)
             const Text(
-              '📋 Trazabilidad de Eventos',
+              '📋 Trazabilidad de Eventos (Toca para ver detalle)',
               style: TextStyle(
                 fontSize: 15.5,
                 fontWeight: FontWeight.w800,
@@ -493,7 +661,16 @@ class _HojaVidaModalBodyState extends State<_HojaVidaModalBody> {
                 child: Center(child: CircularProgressIndicator()),
               )
             else
-              _ResumenEventosHoja(hoja: _hoja!),
+              _ResumenEventosHoja(
+                hoja: _hoja!,
+                tabSeleccionada: _tabHistorialSeleccionado,
+                onSeleccionarTab: (tab) {
+                  setState(() {
+                    _tabHistorialSeleccionado =
+                        _tabHistorialSeleccionado == tab ? null : tab;
+                  });
+                },
+              ),
 
             // Acción exclusiva del Administrador: Venta / Beneficio en Canal
             if (widget.vm.esAdmin) ...[
@@ -639,7 +816,14 @@ class _NodoGenealogia extends StatelessWidget {
 
 class _ResumenEventosHoja extends StatelessWidget {
   final HojaVidaAnimal hoja;
-  const _ResumenEventosHoja({required this.hoja});
+  final String? tabSeleccionada;
+  final ValueChanged<String> onSeleccionarTab;
+
+  const _ResumenEventosHoja({
+    required this.hoja,
+    required this.tabSeleccionada,
+    required this.onSeleccionarTab,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -662,14 +846,188 @@ class _ResumenEventosHoja extends StatelessWidget {
       );
     }
 
-    return Wrap(
-      spacing: 8,
-      runSpacing: 8,
+    final listaActiva = _eventosParaTab(tabSeleccionada);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _ContadorEventoChip('🥛 Ordeños', hoja.historialOrdenos.length),
-        _ContadorEventoChip('⚖️ Pesajes', hoja.historialPesajes.length),
-        _ContadorEventoChip('🩺 Sanidad', hoja.historialSanitario.length),
-        _ContadorEventoChip('🧬 Reproducción', hoja.historialReproductivo.length),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            _ContadorEventoChip(
+              label: '🥛 Ordeños',
+              count: hoja.historialOrdenos.length,
+              activo: tabSeleccionada == 'ORDENOS',
+              onTap: () => onSeleccionarTab('ORDENOS'),
+            ),
+            _ContadorEventoChip(
+              label: '⚖️ Pesajes',
+              count: hoja.historialPesajes.length,
+              activo: tabSeleccionada == 'PESAJES',
+              onTap: () => onSeleccionarTab('PESAJES'),
+            ),
+            _ContadorEventoChip(
+              label: '🩺 Sanidad',
+              count: hoja.historialSanitario.length,
+              activo: tabSeleccionada == 'SANIDAD',
+              onTap: () => onSeleccionarTab('SANIDAD'),
+            ),
+            _ContadorEventoChip(
+              label: '🧬 Reproducción',
+              count: hoja.historialReproductivo.length,
+              activo: tabSeleccionada == 'REPRODUCCION',
+              onTap: () => onSeleccionarTab('REPRODUCCION'),
+            ),
+          ],
+        ),
+        if (tabSeleccionada != null) ...[
+          const SizedBox(height: 10),
+          if (listaActiva.isEmpty)
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: AgroColors.bgApp,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: const Text(
+                'Sin registros en esta categoría para este ejemplar.',
+                style: TextStyle(fontSize: 12.8, color: AgroColors.textMuted),
+              ),
+            )
+          else
+            ...listaActiva.take(20).map(
+                  (ev) => Container(
+                    margin: const EdgeInsets.only(bottom: 7),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 10,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AgroColors.bgApp,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: AgroColors.borderSubtle),
+                    ),
+                    child: _construirItemDetalle(tabSeleccionada!, ev),
+                  ),
+                ),
+        ],
+      ],
+    );
+  }
+
+  List<Map<String, dynamic>> _eventosParaTab(String? tab) {
+    switch (tab) {
+      case 'ORDENOS':
+        return hoja.historialOrdenos;
+      case 'PESAJES':
+        return hoja.historialPesajes;
+      case 'SANIDAD':
+        return hoja.historialSanitario;
+      case 'REPRODUCCION':
+        return hoja.historialReproductivo;
+      default:
+        return const [];
+    }
+  }
+
+  Widget _construirItemDetalle(String tab, Map<String, dynamic> ev) {
+    if (tab == 'ORDENOS') {
+      final fecha = (ev['fecha_hora']?.toString() ?? '').replaceAll('T', ' ');
+      final fechaCorta = fecha.length >= 16 ? fecha.substring(0, 16) : fecha;
+      final litros = (ev['cantidad_litros'] as num?)?.toDouble() ?? 0.0;
+      final jornada = ev['jornada']?.toString() ?? '';
+      final descarte = ev['es_descarte'] == true || ev['es_descarte'] == 1;
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '🥛 ${litros.toStringAsFixed(1)} L • $jornada${descarte ? ' (Descarte Retiro)' : ''}',
+            style: TextStyle(
+              fontSize: 13.5,
+              fontWeight: FontWeight.w800,
+              color: descarte ? AgroColors.dangerText : AgroColors.textMain,
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            fechaCorta,
+            style: const TextStyle(fontSize: 12, color: AgroColors.textMuted),
+          ),
+        ],
+      );
+    }
+    if (tab == 'PESAJES') {
+      final peso = (ev['peso_kg'] as num?)?.toDouble() ?? 0.0;
+      final fecha = ev['fecha_pesaje']?.toString() ?? '';
+      final gdp = (ev['gdp_kg_dia'] as num?)?.toDouble();
+      final etapa = ev['condicion_fisiologica']?.toString();
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '⚖️ ${peso.toStringAsFixed(1)} kg${gdp != null ? ' • GDP ${gdp >= 0 ? '+' : ''}${gdp.toStringAsFixed(3)} kg/d' : ''}',
+            style: const TextStyle(
+              fontSize: 13.5,
+              fontWeight: FontWeight.w800,
+              color: AgroColors.textMain,
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            '$fecha${(etapa != null && etapa.isNotEmpty) ? ' • Etapa: $etapa' : ''}',
+            style: const TextStyle(fontSize: 12, color: AgroColors.textMuted),
+          ),
+        ],
+      );
+    }
+    if (tab == 'SANIDAD') {
+      final prod = ev['producto_usado']?.toString() ?? 'Tratamiento';
+      final tipo = ev['tipo_evento']?.toString() ?? '';
+      final fecha = ev['fecha_aplicacion']?.toString() ?? '';
+      final finLeche = ev['fecha_fin_retiro_leche']?.toString();
+      final finCarne = ev['fecha_fin_retiro_carne']?.toString();
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '🩺 $prod${tipo.isNotEmpty ? ' ($tipo)' : ''}',
+            style: const TextStyle(
+              fontSize: 13.5,
+              fontWeight: FontWeight.w800,
+              color: AgroColors.textMain,
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            'Aplicado: $fecha${(finLeche != null && finLeche.isNotEmpty) ? ' • Retiro L: $finLeche' : ''}${(finCarne != null && finCarne.isNotEmpty) ? ' • C: $finCarne' : ''}',
+            style: const TextStyle(fontSize: 12, color: AgroColors.textMuted),
+          ),
+        ],
+      );
+    }
+    // REPRODUCCION
+    final tipo = ev['tipo_evento']?.toString() ?? 'Evento';
+    final res = ev['resultado']?.toString() ?? '';
+    final fecha = ev['fecha_evento']?.toString() ?? '';
+    final srv = ev['tipo_servicio']?.toString();
+    final fParto = ev['fecha_estimada_parto']?.toString();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          '🧬 $tipo${(srv != null && srv.isNotEmpty) ? ' ($srv)' : ''} • $fecha',
+          style: const TextStyle(
+            fontSize: 13.5,
+            fontWeight: FontWeight.w800,
+            color: AgroColors.textMain,
+          ),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          '$res${(fParto != null && fParto.isNotEmpty) ? ' • Parto est: $fParto' : ''}',
+          style: const TextStyle(fontSize: 12, color: AgroColors.textMuted),
+        ),
       ],
     );
   }
@@ -678,23 +1036,49 @@ class _ResumenEventosHoja extends StatelessWidget {
 class _ContadorEventoChip extends StatelessWidget {
   final String label;
   final int count;
-  const _ContadorEventoChip(this.label, this.count);
+  final bool activo;
+  final VoidCallback onTap;
+
+  const _ContadorEventoChip({
+    required this.label,
+    required this.count,
+    required this.activo,
+    required this.onTap,
+  });
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      decoration: BoxDecoration(
-        color: AgroColors.bgApp,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: AgroColors.borderSubtle),
-      ),
-      child: Text(
-        '$label: $count',
-        style: const TextStyle(
-          fontSize: 13,
-          fontWeight: FontWeight.w700,
-          color: AgroColors.textMain,
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(10),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        decoration: BoxDecoration(
+          color: activo ? AgroColors.primary : AgroColors.bgApp,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(
+            color: activo ? AgroColors.primaryDark : AgroColors.borderMedium,
+            width: activo ? 1.6 : 1.2,
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              '$label: $count',
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w800,
+                color: activo ? Colors.white : AgroColors.textMain,
+              ),
+            ),
+            const SizedBox(width: 4),
+            Icon(
+              activo ? Icons.expand_less : Icons.expand_more,
+              size: 16,
+              color: activo ? Colors.white : AgroColors.textMuted,
+            ),
+          ],
         ),
       ),
     );

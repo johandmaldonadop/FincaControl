@@ -647,3 +647,43 @@ Todas las historias de usuario del sistema se consolidan en una única sección 
   * **Dado que** la cuenta de `"pedro.ordeno"` tiene `activo = FALSE` en la Base de Datos Central,
   * **Cuando** intenta ingresar sus credenciales en `"🔐 Iniciar Sesión"`,
   * **Entonces** el sistema rechaza el acceso y muestra el mensaje `"Cuenta suspendida o inactiva. Contacte al Administrador de la finca"`.
+
+---
+
+## 🆕 Ampliación Zootécnica y Operativa (Rev 4.0 — HU-22 a HU-26)
+
+<a id="hu-22"></a>
+### 🏷️ Ficha HU-22: Categorías Fisiológicas Normalizadas (10 Etapas), Categoría "Para Ordeño" y Conteo por Categoría
+* **Como** Administrador u Operador de la finca, **quiero** visualizar el padrón de ganado filtrado y contabilizado por cada una de las 10 categorías normalizadas (*Hembras*: `Becerra`, `Mauta`, `Novilla`, `Vaca parida`, `Vaca escotera` — eliminando `Vaca seca` y `de vientre`; *Machos*: `Becerro`, `Maute`, `Novillo / Torete`, `Toro`, `Toro Reproductor`) y por la categoría operativa **`Para Ordeño (N)`**, **para** conocer exactamente cuántas reses hay en cada etapa y qué vacas están disponibles para ordeñar.
+* **Criterios de Aceptación:**
+  * Ningún formulario muestra `Vaca seca` ni `Novilla de vientre`; los machos incluyen `Toro`.
+  * Cada categoría y la vista `Para Ordeño` muestran su contador exacto `(N)` y filtran el listado al tocarlas.
+
+<a id="hu-23"></a>
+### 🏷️ Ficha HU-23: Transición Automática de Etapa Fisiológica por Peso (Incluyendo Mauta > 300 kg → Novilla)
+* **Como** Ganadero o Pesador en manga, **quiero** que al registrar un nuevo pesaje la condición fisiológica de los animales en crecimiento se actualice automáticamente según su peso (`Becerra/o ≥ 180 kg → Mauta/e`, **`Mauta > 300 kg → Novilla`**, `Maute ≥ 300 kg → Novillo / Torete`, `Novillo / Torete ≥ 450 kg → Toro`), **para** mantener el censo siempre al día sin editar manualmente cada ficha.
+* **Criterios de Aceptación:**
+  * Al pesar a una `Becerra` en `350 kg`, su condición pasa automáticamente a `Novilla` y el sistema confirma el cambio.
+  * El pesaje nunca degrada una etapa ni modifica `Vaca parida`, `Vaca escotera` o `Toro Reproductor`.
+
+<a id="hu-24"></a>
+### 🏷️ Ficha HU-24: Fecha de Nacimiento Opcional, Preñez al Registrar Animal, Catálogo de Toros de Inseminación y Buscadores por Sexo
+* **Como** Administrador, **quiero** registrar opcionalmente la `fecha_nacimiento` (y llenarla automáticamente en partos), seleccionar Madre (solo hembras) y Padre (solo machos/toros IA) mediante **buscadores por texto** sin mostrar cientos de botones, y al marcar `¿Está Preñada? = Sí` ingresar ahí mismo **Monta Natural o Inseminación**, **Fecha de salto** y **Padrote / Toro de Inseminación**, **para** escalar a rebaños de 300+ animales sin fricción.
+* **Criterios de Aceptación:**
+  * El campo `Nombre / Alias` y `Fecha de Nacimiento` son opcionales; la Hoja de Vida muestra la fecha de nacimiento cuando existe.
+  * Existe un catálogo dedicado `TOROS_INSEMINACION` para registrar toros/pajuelas externos.
+  * El buscador de Madre solo lista hembras; el de Padre solo lista machos (y toros IA).
+
+<a id="hu-25"></a>
+### 🏷️ Ficha HU-25: Control Reproductivo Avanzado (Vacas > 240 Días, Días Vacía Post-Parto, Vacas/Novillas Vacías y Ganado Escotero)
+* **Como** Encargado de Reproducción o Administrador, **quiero** consultar listados y métricas de **Tiempo de preñez (días)**, **Vacas por parir (> 240 días de preñada)**, **Tiempo de vaca vacía después del parto**, **Vacas vacías**, **Novillas vacías** y **Ganado escotero por revisar**, **para** programar partos, servicios y revisiones veterinarias oportunamente.
+* **Criterios de Aceptación:**
+  * Toda hembra preñada con fecha de salto muestra sus días de preñez y se destaca en `Por Parir (> 240 días)` cuando supera los 240 días.
+  * Toda vaca no preñada con fecha de último parto muestra sus días vacía post-parto en `Vacas Vacías`.
+
+<a id="hu-26"></a>
+### 🏷️ Ficha HU-26: Gestión de Lotes (Ubicar Lote y Cantidad por Lote) y Trazabilidad Interactiva en Hoja de Vida
+* **Como** Administrador u Operador, **quiero** crear lotes/potreros, **ubicar o mover** cada animal a un lote, consultar la **cantidad de animales por lote**, y pulsar las tarjetas de trazabilidad (`Ordeños`, `Pesajes`, `Sanidad`, `Reproducción`) dentro de la Hoja de Vida para ver el historial específico de ese animal, **para** localizar físicamente el ganado y auditar su desempeño individual en segundos.
+* **Criterios de Aceptación:**
+  * Se puede crear un lote, asignar/cambiar el lote de un animal y filtrar el padrón por lote con su conteo.
+  * Al tocar cualquiera de las 4 tarjetas de trazabilidad en la Hoja de Vida, se despliega el listado cronológico detallado de ese evento para el animal seleccionado.
