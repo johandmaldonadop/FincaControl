@@ -53,6 +53,7 @@ class AppViewModel extends ChangeNotifier {
   ResumenEjecutivoAdmin? resumenAdmin;
   List<UsuarioSistema> directorioUsuarios = [];
   List<VentaCanalRegistro> historialVentasCanal = [];
+  List<RegistroMuerteAnimal> historialMuertes = [];
   double litrosDisponiblesTanque = 0.0;
   List<EventoSanitarioItem> historialSanidad = [];
   List<RegistroOrdenoItem> historialOrdenos = [];
@@ -76,6 +77,7 @@ class AppViewModel extends ChangeNotifier {
   String busquedaCenso = '';
   String filtroChipCenso = 'TODAS';
   String? filtroLoteCenso;
+  bool ordenNumeroDescendente = false;
 
   bool get requiereConfiguracionInicial => !onboardingCompletado;
   bool get sesionAutenticada => usuarioActual != null;
@@ -93,6 +95,7 @@ class AppViewModel extends ChangeNotifier {
         busquedaCenso,
         filtroChip: filtroChipCenso,
         filtroLoteId: filtroLoteCenso,
+        ordenDescendente: ordenNumeroDescendente,
       );
 
   Map<String, int> get conteoPorCategoria {
@@ -199,6 +202,7 @@ class AppViewModel extends ChangeNotifier {
         0.0;
     if (esAdmin) {
       historialVentasCanal = await repo.leerVentasCanalCacheadas();
+      historialMuertes = await repo.leerMuertesCacheadas();
       historialVentasLeche = await repo.leerVentasLecheCacheadas();
       libroFinanciero = await repo.leerFinanzasCacheadas();
       resumenFinanciero = await repo.construirResumenFinancieroLocal();
@@ -298,6 +302,7 @@ class AppViewModel extends ChangeNotifier {
           repo.api.listarVentasLeche(),
           repo.api.obtenerFinanzasResumenYLibro(),
           repo.api.consultarHistorialAuditoria(),
+          repo.api.listarAnimalesFallecidos(),
         ]);
 
         final resumenRemoto = adminResults[0] as ResumenEjecutivoAdmin;
@@ -307,10 +312,12 @@ class AppViewModel extends ChangeNotifier {
         final (finKpis, finTxs) = adminResults[4]
             as (ResumenFinancieroKpis, List<TransaccionFinancieraItem>);
         final audRemota = adminResults[5] as List<RegistroAuditoriaItem>;
+        final muertesRemotas = adminResults[6] as List<RegistroMuerteAnimal>;
 
         resumenAdmin = resumenRemoto;
         directorioUsuarios = remotos;
         historialVentasCanal = ventasRemotas;
+        historialMuertes = muertesRemotas;
         historialVentasLeche = ventasLecheRemotas;
         resumenFinanciero = finKpis;
         libroFinanciero = finTxs;
@@ -318,6 +325,7 @@ class AppViewModel extends ChangeNotifier {
         await Future.wait([
           repo.guardarResumenAdminCache(resumenRemoto),
           repo.guardarVentasCanalCache(ventasRemotas),
+          repo.guardarMuertesCache(muertesRemotas),
           repo.guardarVentasLecheCache(ventasLecheRemotas),
           repo.guardarFinanzasCache(finTxs),
           repo.guardarAuditoriaCache(audRemota),
@@ -830,6 +838,32 @@ class AppViewModel extends ChangeNotifier {
   void seleccionarLoteCenso(String? idLote) {
     filtroLoteCenso = idLote;
     notifyListeners();
+  }
+
+  void alternarOrdenNumeroCenso({bool? descendente}) {
+    ordenNumeroDescendente = descendente ?? !ordenNumeroDescendente;
+    notifyListeners();
+  }
+
+  Future<(RegistroMuerteAnimal, bool)> registrarFallecimientoAnimal({
+    required AnimalCache animal,
+    required String fechaFallecimientoIso,
+    required String causa,
+    String? observaciones,
+  }) async {
+    final (reg, sincronizadoYa) = await repo.registrarFallecimientoLocalYRemoto(
+      animal: animal,
+      fechaFallecimientoIso: fechaFallecimientoIso,
+      causa: causa,
+      observaciones: observaciones,
+      permitirRed: _permitirRedOperativa,
+    );
+    enLinea = sincronizadoYa;
+    await cargarDatosLocalesInmediatos();
+    if (sincronizadoYa) {
+      await refrescarDatosDesdeServidorSilencioso();
+    }
+    return (reg, sincronizadoYa);
   }
 
   Future<(LoteFinca, bool)> crearNuevoLote({

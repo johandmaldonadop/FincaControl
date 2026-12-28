@@ -93,6 +93,12 @@ class AsignarLoteAnimalRequest(BaseModel):
     id_lote: Optional[str] = None
 
 
+class RegistrarFallecimientoRequest(BaseModel):
+    fecha_fallecimiento: IsoDateStr
+    causa: str
+    observaciones: Optional[str] = None
+
+
 class CrearToroInseminacionRequest(BaseModel):
     id_toro_ia: Optional[str] = None
     codigo_pajuela: str

@@ -993,3 +993,33 @@ def test_rev4_lotes_toros_ia_prenez_inicial_y_promocion_por_peso(client: TestCli
     padron = client.get("/api/v1/campo/padron-activo", headers=h_admin).json()
     assert len(padron["lotes"]) == 1
     assert len(padron["toros_inseminacion"]) == 1
+
+    # 7. Registro de fallecimiento / baja por muerte libera N° ID y aparece en estado=Muerto
+    r_muer = client.post(
+        f"/api/v1/animales/{id_macho}/fallecimiento",
+        headers=h_admin,
+        json={
+            "fecha_fallecimiento": hoy_iso,
+            "causa": "Accidente / Trauma",
+            "observaciones": "Fractura en corral",
+        },
+    )
+    assert r_muer.status_code == 200, r_muer.text
+    assert r_muer.json()["numero_identificador_liberado"] == "803"
+    muertos = client.get("/api/v1/animales?estado=Muerto", headers=h_admin).json()["animales"]
+    assert len(muertos) == 1 and muertos[0]["causa_baja"] == "Accidente / Trauma"
+    # El arete #803 quedó liberado para un nuevo animal activo
+    assert (
+        client.post(
+            "/api/v1/animales",
+            headers=h_admin,
+            json={
+                "numero_identificador": "803",
+                "sexo": "Macho",
+                "id_raza": "raz-carora",
+                "condicion_fisiologica": "Becerro",
+                "peso_actual_kg": 40.0,
+            },
+        ).status_code
+        == 201
+    )

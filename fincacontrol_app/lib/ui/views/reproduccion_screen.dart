@@ -20,6 +20,8 @@ class _ReproduccionScreenState extends State<ReproduccionScreen> {
       'GESTANTES'; // 'GESTANTES' | 'POR_PARIR_240' | 'VACAS_VACIAS' | 'NOVILLAS_VACIAS' | 'ESCOTERO'
 
   String _filtroHembra = '';
+  bool _mostrarListaHembras = false;
+  final _filtroHembraCtrl = TextEditingController();
   AnimalCache? _hembraSeleccionada;
   String _tipoEvento = 'Inseminación / Monta';
   String _tipoServicio = 'Monta Natural';
@@ -54,6 +56,7 @@ class _ReproduccionScreenState extends State<ReproduccionScreen> {
 
   @override
   void dispose() {
+    _filtroHembraCtrl.dispose();
     _pajuelaCtrl.dispose();
     _fechaCtrl.dispose();
     _obsCtrl.dispose();
@@ -67,6 +70,9 @@ class _ReproduccionScreenState extends State<ReproduccionScreen> {
   void _seleccionarHembra(AnimalCache h) {
     setState(() {
       _hembraSeleccionada = h;
+      _mostrarListaHembras = false;
+      _filtroHembra = '';
+      _filtroHembraCtrl.clear();
       if (_hierroCriaCtrl.text.trim().isEmpty) {
         _hierroCriaCtrl.text = widget.vm.configuracion.hierroOficial.isNotEmpty
             ? widget.vm.configuracion.hierroOficial
@@ -426,14 +432,14 @@ class _ReproduccionScreenState extends State<ReproduccionScreen> {
   ) {
     final q = _filtroHembra.trim().toLowerCase().replaceAll('#', '');
     final hembrasFiltradas = q.isEmpty
-        ? hembrasRepro.take(8).toList()
+        ? hembrasRepro
         : hembrasRepro
             .where(
               (h) =>
                   h.numeroIdentificador.toLowerCase().contains(q) ||
-                  h.nombreAlias.toLowerCase().contains(q),
+                  h.nombreAlias.toLowerCase().contains(q) ||
+                  h.condicionFisiologica.toLowerCase().contains(q),
             )
-            .take(10)
             .toList();
 
     final mostrarSelectorToro =
@@ -475,7 +481,7 @@ class _ReproduccionScreenState extends State<ReproduccionScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const Text(
-                '1. Seleccionar Vaca o Novilla de Vientre',
+                '1. Seleccionar Vaca o Novilla',
                 style: TextStyle(
                   fontSize: 15.5,
                   fontWeight: FontWeight.w800,
@@ -495,7 +501,7 @@ class _ReproduccionScreenState extends State<ReproduccionScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       const Text(
-                        'Aún no hay vacas o novillas de vientre activas en el censo.',
+                        'Aún no hay vacas o novillas activas en el censo.',
                         style: TextStyle(
                           fontWeight: FontWeight.w700,
                           color: AgroColors.warningText,
@@ -512,48 +518,110 @@ class _ReproduccionScreenState extends State<ReproduccionScreen> {
                 )
               else ...[
                 TextField(
-                  onChanged: (v) => setState(() => _filtroHembra = v),
-                  decoration: const InputDecoration(
-                    hintText: 'Buscar por N° Identificador o nombre...',
-                    prefixIcon: Icon(Icons.search),
+                  controller: _filtroHembraCtrl,
+                  onTap: () => setState(() => _mostrarListaHembras = true),
+                  onChanged: (v) => setState(() {
+                    _filtroHembra = v;
+                    _mostrarListaHembras = true;
+                  }),
+                  decoration: InputDecoration(
+                    hintText:
+                        'Toca para desplegar vacas o busca por #N° ID...',
+                    prefixIcon: const Icon(Icons.search),
+                    suffixIcon: IconButton(
+                      onPressed: () => setState(
+                        () => _mostrarListaHembras = !_mostrarListaHembras,
+                      ),
+                      icon: Icon(
+                        _mostrarListaHembras
+                            ? Icons.keyboard_arrow_up_rounded
+                            : Icons.keyboard_arrow_down_rounded,
+                      ),
+                    ),
                   ),
                 ),
-                const SizedBox(height: 10),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: hembrasFiltradas.map((h) {
-                    final sel = _hembraSeleccionada?.idAnimal == h.idAnimal;
-                    return InkWell(
-                      onTap: () => _seleccionarHembra(h),
-                      borderRadius: BorderRadius.circular(12),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 8,
-                        ),
-                        decoration: BoxDecoration(
-                          color: sel ? AgroColors.primary : AgroColors.bgApp,
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(
-                            color: sel
-                                ? AgroColors.primaryDark
-                                : AgroColors.borderMedium,
-                            width: 1.5,
+                if (_mostrarListaHembras) ...[
+                  const SizedBox(height: 8),
+                  Container(
+                    constraints: const BoxConstraints(maxHeight: 240),
+                    decoration: BoxDecoration(
+                      color: AgroColors.bgApp,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: AgroColors.primaryBorder),
+                    ),
+                    child: hembrasFiltradas.isEmpty
+                        ? const Padding(
+                            padding: EdgeInsets.all(14),
+                            child: Text(
+                              'No se encontraron vacas o novillas con ese criterio.',
+                              style: TextStyle(
+                                fontSize: 13,
+                                color: AgroColors.textMuted,
+                              ),
+                            ),
+                          )
+                        : ListView.separated(
+                            shrinkWrap: true,
+                            itemCount: hembrasFiltradas.length,
+                            separatorBuilder: (_, _) => const Divider(
+                              height: 1,
+                              color: AgroColors.borderSubtle,
+                            ),
+                            itemBuilder: (ctx, idx) {
+                              final h = hembrasFiltradas[idx];
+                              final sel =
+                                  _hembraSeleccionada?.idAnimal == h.idAnimal;
+                              return ListTile(
+                                dense: true,
+                                selected: sel,
+                                selectedTileColor: AgroColors.primaryLight,
+                                leading: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 4,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: sel
+                                        ? AgroColors.primary
+                                        : Colors.white,
+                                    borderRadius: BorderRadius.circular(8),
+                                    border: Border.all(
+                                      color: AgroColors.borderMedium,
+                                    ),
+                                  ),
+                                  child: Text(
+                                    '#${h.numeroIdentificador}',
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w800,
+                                      color: sel
+                                          ? Colors.white
+                                          : AgroColors.primaryDark,
+                                    ),
+                                  ),
+                                ),
+                                title: Text(
+                                  h.etiquetaDisplay,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 13.8,
+                                    fontWeight: FontWeight.w800,
+                                    color: AgroColors.textMain,
+                                  ),
+                                ),
+                                subtitle: Text(
+                                  '${h.condicionFisiologica} • ${h.nombreRaza}${h.estaPrenada ? ' • 🤰 Preñada' : ''}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(fontSize: 12),
+                                ),
+                                onTap: () => _seleccionarHembra(h),
+                              );
+                            },
                           ),
-                        ),
-                        child: Text(
-                          '#${h.numeroIdentificador} ${h.nombreAlias} • ${h.condicionFisiologica}${h.estaPrenada ? ' 🤰' : ''}',
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w700,
-                            color: sel ? Colors.white : AgroColors.textMain,
-                          ),
-                        ),
-                      ),
-                    );
-                  }).toList(),
-                ),
+                  ),
+                ],
                 if (_hembraSeleccionada != null) ...[
                   const SizedBox(height: 12),
                   Container(
@@ -567,7 +635,7 @@ class _ReproduccionScreenState extends State<ReproduccionScreen> {
                       children: [
                         Expanded(
                           child: Text(
-                            '✅ Hembra activa: #${_hembraSeleccionada!.numeroIdentificador} (${_hembraSeleccionada!.nombreAlias}) • ${_hembraSeleccionada!.condicionFisiologica} • ${_hembraSeleccionada!.estaPrenada ? "Gestante 🤰" : "No preñada"}',
+                            '✅ Seleccionada: ${_hembraSeleccionada!.etiquetaDisplay} • ${_hembraSeleccionada!.condicionFisiologica} • ${_hembraSeleccionada!.estaPrenada ? "Gestante 🤰" : "Vacía"}',
                             style: const TextStyle(
                               fontSize: 13.5,
                               fontWeight: FontWeight.w700,
@@ -732,12 +800,14 @@ class _ReproduccionScreenState extends State<ReproduccionScreen> {
                               : '',
                           isExpanded: true,
                           decoration: const InputDecoration(
-                            labelText: 'Toro de Inseminación (Catálogo IA)',
+                            labelText: 'Toro de Inseminación (Pajuela)',
                           ),
                           items: [
                             const DropdownMenuItem<String>(
                               value: '',
-                              child: Text('Seleccionar toro IA / pajuela...'),
+                              child: Text(
+                                'Seleccionar toro de inseminación / pajuela...',
+                              ),
                             ),
                             ...vm.torosInseminacion.map(
                               (t) => DropdownMenuItem<String>(
@@ -765,12 +835,12 @@ class _ReproduccionScreenState extends State<ReproduccionScreen> {
                         height: 54,
                         child: OutlinedButton.icon(
                           style: OutlinedButton.styleFrom(
-                            minimumSize: const Size(92, 54),
+                            minimumSize: const Size(104, 54),
                             padding: const EdgeInsets.symmetric(horizontal: 10),
                           ),
                           onPressed: _dialogoNuevoToroIa,
                           icon: const Icon(Icons.add, size: 16),
-                          label: const Text('IA'),
+                          label: const Text('Pajuela'),
                         ),
                       ),
                     ],
@@ -1443,7 +1513,7 @@ class _ReproduccionScreenState extends State<ReproduccionScreen> {
                     ),
                     onPressed: _dialogoNuevoToroIa,
                     icon: const Icon(Icons.add, size: 16),
-                    label: const Text('Registrar Toro IA'),
+                    label: const Text('Registrar Pajuela'),
                   ),
                 ],
               ),

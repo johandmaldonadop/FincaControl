@@ -510,6 +510,45 @@ class ApiService {
     return HojaVidaAnimal.fromApiJson(_decodeResponse(res));
   }
 
+  Future<void> registrarFallecimientoAnimal({
+    required String idAnimal,
+    required String fechaFallecimiento,
+    required String causa,
+    String? observaciones,
+  }) async {
+    final res = await _client
+        .post(
+          Uri.parse(
+            '$_baseUrl/api/v1/animales/${Uri.encodeComponent(idAnimal)}/fallecimiento',
+          ),
+          headers: _headers(),
+          body: jsonEncode({
+            'fecha_fallecimiento': fechaFallecimiento,
+            'causa': causa.trim(),
+            'observaciones':
+                (observaciones != null && observaciones.trim().isNotEmpty)
+                    ? observaciones.trim()
+                    : null,
+          }),
+        )
+        .timeout(const Duration(seconds: 10));
+    _decodeResponse(res);
+  }
+
+  Future<List<RegistroMuerteAnimal>> listarAnimalesFallecidos() async {
+    final res = await _client
+        .get(
+          Uri.parse('$_baseUrl/api/v1/animales?estado=Muerto'),
+          headers: _headers(),
+        )
+        .timeout(const Duration(seconds: 8));
+    final data = _decodeResponse(res);
+    final list = (data['animales'] as List<dynamic>?) ?? [];
+    return list
+        .map((e) => RegistroMuerteAnimal.fromJson(e as Map<String, dynamic>))
+        .toList();
+  }
+
   Future<List<VentaCanalRegistro>> listarVentasCanal() async {
     final res = await _client
         .get(Uri.parse('$_baseUrl/api/v1/ventas/canal'), headers: _headers())

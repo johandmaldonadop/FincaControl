@@ -54,82 +54,164 @@ class _HojaVidaModalBodyState extends State<_HojaVidaModalBody> {
     }
   }
 
-  Future<void> _abrirDialogoUbicarLote(AnimalCache a) async {
-    final lotes = widget.vm.lotes;
-    String seleccion = a.idLote ?? '';
-    final confirmado = await showDialog<bool>(
+  Future<void> _abrirDialogoFallecimiento(AnimalCache a) async {
+    final fechaCtrl = TextEditingController(
+      text: DateTime.now().toIso8601String().substring(0, 10),
+    );
+    String causa = RegistroMuerteAnimal.causasComunes.first;
+    final obsCtrl = TextEditingController();
+    bool procesando = false;
+    String? errorModal;
+
+    final registrado = await showDialog<bool>(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setM) => AlertDialog(
-          title: Text('📍 Ubicar #${a.numeroIdentificador} en Lote'),
-          content: lotes.isEmpty
-              ? const Text(
-                  'Aún no has creado lotes o potreros. Crea uno desde la pantalla de Censo.',
-                )
-              : DropdownButtonFormField<String>(
-                  initialValue: lotes.any((l) => l.idLote == seleccion)
-                      ? seleccion
-                      : '',
-                  isExpanded: true,
-                  decoration: const InputDecoration(
-                    labelText: 'Seleccionar Lote / Potrero',
-                  ),
-                  items: [
-                    const DropdownMenuItem(
-                      value: '',
-                      child: Text('Sin lote asignado'),
-                    ),
-                    ...lotes.map(
-                      (l) => DropdownMenuItem(
-                        value: l.idLote,
-                        child: Text(
-                          '📍 ${l.nombreLote} (${l.cantidadAnimales})',
-                          overflow: TextOverflow.ellipsis,
+      builder: (dCtx) {
+        return StatefulBuilder(
+          builder: (dCtx, setModal) {
+            return AlertDialog(
+              title: Text('🪦 Registrar Fallecimiento: ${a.etiquetaDisplay}'),
+              content: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: AgroColors.dangerBg,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: AgroColors.dangerBorder),
+                      ),
+                      child: Text(
+                        'El animal saldrá del inventario activo, se conservará su historial y el N° #${a.numeroIdentificador} quedará liberado.',
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          color: AgroColors.dangerText,
+                          fontWeight: FontWeight.w600,
                         ),
                       ),
                     ),
+                    if (errorModal != null) ...[
+                      const SizedBox(height: 8),
+                      Text(
+                        '🚫 $errorModal',
+                        style: const TextStyle(
+                          fontSize: 12.8,
+                          fontWeight: FontWeight.w700,
+                          color: AgroColors.dangerText,
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: fechaCtrl,
+                      readOnly: true,
+                      onTap: () async {
+                        final ini =
+                            DateTime.tryParse(fechaCtrl.text) ?? DateTime.now();
+                        final picked = await showDatePicker(
+                          context: dCtx,
+                          initialDate: ini,
+                          firstDate: DateTime(2015),
+                          lastDate: DateTime.now(),
+                        );
+                        if (picked != null) {
+                          setModal(() {
+                            fechaCtrl.text =
+                                picked.toIso8601String().substring(0, 10);
+                          });
+                        }
+                      },
+                      decoration: const InputDecoration(
+                        labelText: 'Fecha de Fallecimiento *',
+                        suffixIcon: Icon(Icons.calendar_today_rounded, size: 18),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    DropdownButtonFormField<String>(
+                      initialValue: causa,
+                      isExpanded: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Causa Probable *',
+                      ),
+                      items: RegistroMuerteAnimal.causasComunes
+                          .map(
+                            (c) => DropdownMenuItem(value: c, child: Text(c)),
+                          )
+                          .toList(),
+                      onChanged: (v) {
+                        if (v != null) setModal(() => causa = v);
+                      },
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: obsCtrl,
+                      maxLines: 2,
+                      decoration: const InputDecoration(
+                        labelText: 'Observaciones (Opcional)',
+                        hintText: 'Detalles veterinarios o del suceso...',
+                      ),
+                    ),
                   ],
-                  onChanged: (v) => setM(() => seleccion = v ?? ''),
                 ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Cancelar'),
-            ),
-            if (lotes.isNotEmpty)
-              ElevatedButton(
-                onPressed: () => Navigator.pop(ctx, true),
-                child: const Text('Guardar Ubicación'),
               ),
-          ],
-        ),
-      ),
+              actions: [
+                TextButton(
+                  onPressed:
+                      procesando ? null : () => Navigator.pop(dCtx, false),
+                  child: const Text('Cancelar'),
+                ),
+                ElevatedButton(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AgroColors.dangerText,
+                  ),
+                  onPressed: procesando
+                      ? null
+                      : () async {
+                          setModal(() {
+                            procesando = true;
+                            errorModal = null;
+                          });
+                          try {
+                            final (reg, enNube) =
+                                await widget.vm.registrarFallecimientoAnimal(
+                              animal: a,
+                              fechaFallecimientoIso: fechaCtrl.text.trim(),
+                              causa: causa,
+                              observaciones: obsCtrl.text.trim(),
+                            );
+                            if (dCtx.mounted) Navigator.pop(dCtx, true);
+                            if (mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                    enNube
+                                        ? '🪦 Fallecimiento de ${reg.etiquetaDisplay} registrado. N° #${reg.numeroIdentificador} liberado.'
+                                        : '📱 Fallecimiento guardado localmente. N° #${reg.numeroIdentificador} liberado.',
+                                  ),
+                                ),
+                              );
+                            }
+                          } catch (e) {
+                            setModal(() {
+                              procesando = false;
+                              errorModal = e.toString();
+                            });
+                          }
+                        },
+                  child: Text(
+                    procesando ? 'Guardando...' : 'Confirmar Fallecimiento',
+                  ),
+                ),
+              ],
+            );
+          },
+        );
+      },
     );
 
-    if (confirmado == true) {
-      final loteDestino =
-          lotes.where((l) => l.idLote == seleccion).firstOrNull;
-      try {
-        await widget.vm.asignarLoteAnimal(
-          animal: a,
-          loteDestino: loteDestino,
-        );
-        await _cargar();
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(
-                '✅ #${a.numeroIdentificador} ubicado en ${loteDestino?.nombreLote ?? "Sin lote"}.',
-              ),
-            ),
-          );
-        }
-      } catch (e) {
-        if (mounted) {
-          ScaffoldMessenger.of(context)
-              .showSnackBar(SnackBar(content: Text('🚫 $e')));
-        }
-      }
+    if (registrado == true && mounted) {
+      Navigator.pop(context);
     }
   }
 
@@ -410,7 +492,7 @@ class _HojaVidaModalBodyState extends State<_HojaVidaModalBody> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        a.nombreAlias,
+                        a.etiquetaDisplay,
                         style: const TextStyle(
                           fontSize: 20,
                           fontWeight: FontWeight.w800,
@@ -480,7 +562,7 @@ class _HojaVidaModalBodyState extends State<_HojaVidaModalBody> {
 
             const SizedBox(height: 16),
 
-            // Ficha Técnica (Hierro, Peso, Propósito, Preñez, Nacimiento y Lote)
+            // Ficha Técnica (Hierro, Peso, Nacimiento, Propósito y Estado Reproductivo)
             GridView.count(
               crossAxisCount: 2,
               shrinkWrap: true,
@@ -502,10 +584,6 @@ class _HojaVidaModalBodyState extends State<_HojaVidaModalBody> {
                   valor: a.fechaNacimiento ?? 'Sin registro',
                 ),
                 _DatoFicha(
-                  etiqueta: '📍 Lote / Potrero',
-                  valor: a.nombreLote ?? 'Sin lote asignado',
-                ),
-                _DatoFicha(
                   etiqueta: '🎯 Propósito',
                   valor: a.proposito,
                 ),
@@ -521,33 +599,18 @@ class _HojaVidaModalBodyState extends State<_HojaVidaModalBody> {
                               ? 'Vacía (${a.diasVaciaPostParto} d post-parto)'
                               : 'Vacía')),
                 ),
+                _DatoFicha(
+                  etiqueta: '🏷️ Categoría',
+                  valor: a.condicionFisiologica,
+                ),
               ],
-            ),
-
-            const SizedBox(height: 10),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: TextButton.icon(
-                style: TextButton.styleFrom(
-                  minimumSize: const Size(0, 36),
-                  padding: const EdgeInsets.symmetric(horizontal: 10),
-                ),
-                onPressed: () => _abrirDialogoUbicarLote(a),
-                icon: const Icon(Icons.location_on_outlined, size: 18),
-                label: Text(
-                  a.nombreLote != null
-                      ? 'Cambiar Lote (${a.nombreLote})'
-                      : 'Ubicar en Lote / Potrero',
-                  style: const TextStyle(fontWeight: FontWeight.w800),
-                ),
-              ),
             ),
 
             if (a.estaPrenada &&
                 (a.fechaUltimoServicio != null ||
                     a.numeroPadroteActual != null ||
                     a.nombreToroIaActual != null)) ...[
-              const SizedBox(height: 8),
+              const SizedBox(height: 12),
               Container(
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
@@ -580,12 +643,12 @@ class _HojaVidaModalBodyState extends State<_HojaVidaModalBody> {
                     Text(
                       [
                         if (a.fechaUltimoServicio != null)
-                          'Salto/IA: ${a.fechaUltimoServicio}',
+                          'Salto/Inseminación: ${a.fechaUltimoServicio}',
                         if (a.tipoServicioActual != null) a.tipoServicioActual!,
                         if (a.numeroPadroteActual != null)
                           'Padrote: #${a.numeroPadroteActual}${a.nombrePadroteActual != null && a.nombrePadroteActual!.isNotEmpty ? ' (${a.nombrePadroteActual})' : ''}',
                         if (a.nombreToroIaActual != null)
-                          'Toro IA: ${a.nombreToroIaActual} (${a.codigoToroIaActual ?? ''})',
+                          'Toro de inseminación: ${a.nombreToroIaActual} (${a.codigoToroIaActual ?? ''})',
                       ].join(' • '),
                       style: const TextStyle(
                         fontSize: 12.5,
@@ -709,6 +772,21 @@ class _HojaVidaModalBodyState extends State<_HojaVidaModalBody> {
                     '🥩 Liquidar Venta en Canal y Liberar N° ID',
                   ),
                 ),
+              const SizedBox(height: 10),
+              OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: AgroColors.dangerText,
+                  side: const BorderSide(
+                    color: AgroColors.dangerBorder,
+                    width: 1.6,
+                  ),
+                ),
+                onPressed: () => _abrirDialogoFallecimiento(a),
+                icon: const Icon(Icons.heart_broken_outlined),
+                label: const Text(
+                  '🪦 Registrar Fallecimiento / Baja por Muerte',
+                ),
+              ),
             ],
           ],
         );

@@ -59,7 +59,10 @@ class FincaRepository {
   List<AnimalCache> get listaPadronMemoria =>
       _mapaPadronPorNumero.values.toList()
         ..sort(
-          (a, b) => a.numeroIdentificador.compareTo(b.numeroIdentificador),
+          (a, b) => ReglasZootecnicas.compararNumeroNatural(
+            a.numeroIdentificador,
+            b.numeroIdentificador,
+          ),
         );
 
   List<OperacionColaCampo> get colaPendienteMemoria => _colaFifo.toList();
@@ -170,6 +173,7 @@ class FincaRepository {
     String query, {
     String filtroChip = 'TODAS',
     String? filtroLoteId,
+    bool ordenDescendente = false,
   }) {
     Iterable<AnimalCache> base = _mapaPadronPorNumero.values;
 
@@ -209,12 +213,17 @@ class FincaRepository {
       );
     }
 
+    int comparador(AnimalCache a, AnimalCache b) {
+      final cmp = ReglasZootecnicas.compararNumeroNatural(
+        a.numeroIdentificador,
+        b.numeroIdentificador,
+      );
+      return ordenDescendente ? -cmp : cmp;
+    }
+
     final clean = query.trim().replaceAll('#', '');
     if (clean.isEmpty) {
-      final list = base.toList()
-        ..sort(
-          (a, b) => a.numeroIdentificador.compareTo(b.numeroIdentificador),
-        );
+      final list = base.toList()..sort(comparador);
       return list;
     }
 
@@ -233,7 +242,7 @@ class FincaRepository {
           (a.nombreLote?.toLowerCase().contains(qLower) ?? false) ||
           a.condicionFisiologica.toLowerCase().contains(qLower);
     }).toList()
-      ..sort((a, b) => a.numeroIdentificador.compareTo(b.numeroIdentificador));
+      ..sort(comparador);
     return res;
   }
 
@@ -409,6 +418,22 @@ class FincaRepository {
     await localDb.guardarReferenciaJson(
       'VENTAS_CANAL_CACHE',
       ventas.map((v) => v.toJson()).toList(),
+    );
+  }
+
+  Future<List<RegistroMuerteAnimal>> leerMuertesCacheadas() async {
+    final raw = await localDb.leerReferenciaJson('MUERTES_HIST_CACHE');
+    if (raw == null || raw.isEmpty) return [];
+    final list = jsonDecode(raw) as List<dynamic>;
+    return list
+        .map((e) => RegistroMuerteAnimal.fromJson(e as Map<String, dynamic>))
+        .toList();
+  }
+
+  Future<void> guardarMuertesCache(List<RegistroMuerteAnimal> muertes) async {
+    await localDb.guardarReferenciaJson(
+      'MUERTES_HIST_CACHE',
+      muertes.map((m) => m.toJson()).toList(),
     );
   }
 
@@ -1731,6 +1756,22 @@ class FincaRepository {
             }
             await localDb.eliminarDeCola(op.claveEnvioOrigen);
             subidos++;
+          case 'BAJA_MUERTE':
+            try {
+              await api.registrarFallecimientoAnimal(
+                idAnimal: op.payload['id_animal']?.toString() ??
+                    op.payload['numero_identificador']?.toString() ??
+                    '',
+                fechaFallecimiento:
+                    op.payload['fecha_fallecimiento']?.toString() ?? '',
+                causa: op.payload['causa']?.toString() ?? 'No especificada',
+                observaciones: op.payload['observaciones']?.toString(),
+              );
+            } on ApiException catch (e) {
+              if (e.statusCode != 404) rethrow;
+            }
+            await localDb.eliminarDeCola(op.claveEnvioOrigen);
+            subidos++;
           case 'VENTA_LECHE':
             await api.registrarVentaLeche(
               fechaDespacho: op.payload['fecha_despacho']?.toString() ?? '',
@@ -2139,6 +2180,62 @@ class FincaRepository {
         'rendimiento_canal_pct': rendimientoCanalPct,
         'precio_kg': precioKg,
         'comprador_matadero': registro.compradorMatadero,
+      },
+    );
+
+    if (permitirRed && await api.verificarSaludServidor()) {
+      await sincronizarColaFifo();
+      return (registro, true);
+    }
+    return (registro, false);
+  }
+
+  Future<(RegistroMuerteAnimal, bool)> registrarFallecimientoLocalYRemoto({
+    required AnimalCache animal,
+    required String fechaFallecimientoIso,
+    required String causa,
+    String? observaciones,
+    required bool permitirRed,
+  }) async {
+    final fIso = fechaFallecimientoIso.trim().length >= 10
+        ? fechaFallecimientoIso.trim().substring(0, 10)
+        : DateTime.now().toIso8601String().substring(0, 10);
+    final causaClean = causa.trim().isEmpty ? 'No especificada' : causa.trim();
+    final obsClean = (observaciones != null && observaciones.trim().isNotEmpty)
+        ? observaciones.trim()
+        : null;
+
+    final registro = RegistroMuerteAnimal(
+      idAnimal: animal.idAnimal,
+      numeroIdentificador: animal.numeroIdentificador,
+      nombreAlias: animal.nombreAlias,
+      condicionFisiologica: animal.condicionFisiologica,
+      nombreRaza: animal.nombreRaza,
+      fechaFallecimiento: fIso,
+      causa: causaClean,
+      observaciones: obsClean,
+      pendienteSync: true,
+    );
+
+    // 1. Retira inmediatamente del padrón activo y libera su N° Identificador
+    await localDb.eliminarAnimalDePadronActivo(animal.idAnimal);
+    _mapaPadronPorNumero.remove(animal.numeroIdentificador);
+    _retirosActivosSet.remove(animal.numeroIdentificador);
+
+    // 2. Guarda en historial local de bajas por fallecimiento
+    final previas = await leerMuertesCacheadas();
+    await guardarMuertesCache([registro, ...previas]);
+
+    // 3. Encola para sincronización FIFO con el servidor
+    await encolarOperacionPendiente(
+      tipoOperacion: 'BAJA_MUERTE',
+      endpointDestino: '/api/v1/animales/${animal.idAnimal}/fallecimiento',
+      payload: {
+        'id_animal': animal.idAnimal,
+        'numero_identificador': animal.numeroIdentificador,
+        'fecha_fallecimiento': fIso,
+        'causa': causaClean,
+        'observaciones': obsClean,
       },
     );
 

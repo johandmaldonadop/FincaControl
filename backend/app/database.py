@@ -483,6 +483,9 @@ def ensure_multifinca_schema() -> None:
                 ("id_padrote_actual", "TEXT"),
                 ("id_toro_inseminacion_actual", "TEXT"),
                 ("fecha_ultimo_parto", "TEXT"),
+                ("fecha_baja", "TEXT"),
+                ("causa_baja", "TEXT"),
+                ("observaciones_baja", "TEXT"),
             ]:
                 if cols_ani and col_name not in cols_ani:
                     conn.execute(f"ALTER TABLE ANIMALES ADD COLUMN {col_name} {col_type};")

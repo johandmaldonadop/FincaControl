@@ -299,14 +299,17 @@ void main() {
       'Novilla',
     );
 
-    // Renderizar Censo en 360x800 y verificar categorías, lotes y Hoja de Vida clickeable
+    // Renderizar Censo en 360x800 y verificar categorías, orden numérico, etiquetaDisplay (sin "Ejemplar") y sin Lotes
     vm.navegarA(ModuloActivo.ganadoCenso);
     await tester.pumpWidget(FincaControlApp(vm: vm));
     await tester.pumpAndSettle();
     expect(find.textContaining('Vaca escotera (1)'), findsOneWidget);
     expect(find.textContaining('Novilla (1)'), findsOneWidget);
     expect(find.textContaining('Toro (0)'), findsOneWidget);
-    expect(find.textContaining('Potrero Maternidad (1)'), findsOneWidget);
+    expect(find.textContaining('Filtrar por Lote'), findsNothing);
+    expect(find.textContaining('N°: Menor → Mayor'), findsOneWidget);
+    expect(find.text('Novilla #802'), findsOneWidget);
+    expect(find.textContaining('Ejemplar #802'), findsNothing);
     expect(tester.takeException(), isNull);
 
     // Abrir Hoja de Vida de #801 y desplegar su trazabilidad de Reproducción
@@ -332,15 +335,26 @@ void main() {
     expect(find.textContaining('Preñada registrada al alta'), findsOneWidget);
     expect(tester.takeException(), isNull);
 
-    // Cerrar Hoja de Vida y verificar Reproducción -> Control (>240d y Catálogo Toros IA)
+    // Cerrar Hoja de Vida y verificar Reproducción (sin botones sueltos de vacas + Control >240d y Toros de Inseminación)
     await tester.tapAt(const Offset(10, 10));
     await tester.pumpAndSettle();
     vm.navegarA(ModuloActivo.reproduccionPartos);
     await tester.pumpAndSettle();
+    expect(find.text('Estrella'), findsNothing); // No muestra botones sueltos hasta tocar buscador
     await tester.tap(find.textContaining('Control (1)'));
     await tester.pumpAndSettle();
     expect(find.textContaining('Por parir >240d (1)'), findsOneWidget);
     expect(find.textContaining('Toros de Inseminación (1)'), findsOneWidget);
     expect(tester.takeException(), isNull);
+
+    // Registrar fallecimiento de #802 y verificar que sale del censo activo y pasa a historialMuertes
+    await vm.registrarFallecimientoAnimal(
+      animal: vm.repo.obtenerAnimalPorNumeroO1('802')!,
+      fechaFallecimientoIso: hoyIso,
+      causa: 'Accidente / Trauma',
+    );
+    expect(vm.repo.obtenerAnimalPorNumeroO1('802'), isNull);
+    expect(vm.historialMuertes.length, 1);
+    expect(vm.historialMuertes.first.etiquetaDisplay, 'Novilla #802');
   });
 }

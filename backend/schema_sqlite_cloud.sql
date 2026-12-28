@@ -82,6 +82,9 @@ CREATE TABLE IF NOT EXISTS ANIMALES (
     estado_actual TEXT NOT NULL DEFAULT 'Activo' CHECK (
         estado_actual IN ('Activo', 'Desincorporado / Canal', 'Muerto', 'Vendido Vivo')
     ),
+    fecha_baja TEXT,
+    causa_baja TEXT,
+    observaciones_baja TEXT,
     creado_en INTEGER NOT NULL,
     actualizado_en INTEGER NOT NULL
 );

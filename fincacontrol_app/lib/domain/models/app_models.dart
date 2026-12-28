@@ -383,6 +383,20 @@ class ReglasZootecnicas {
   static List<String> condicionesPorSexo(String sexo) =>
       sexo == 'Macho' ? condicionesMacho : condicionesHembra;
 
+  /// Ordenamiento numérico natural para aretes/identificadores (5 < 23 < 31 < 85 < 104).
+  static int compararNumeroNatural(String a, String b) {
+    final ca = a.trim().replaceAll('#', '');
+    final cb = b.trim().replaceAll('#', '');
+    final ma = RegExp(r'\d+').firstMatch(ca);
+    final mb = RegExp(r'\d+').firstMatch(cb);
+    if (ma != null && mb != null) {
+      final na = int.tryParse(ma.group(0)!) ?? 0;
+      final nb = int.tryParse(mb.group(0)!) ?? 0;
+      if (na != nb) return na.compareTo(nb);
+    }
+    return ca.toLowerCase().compareTo(cb.toLowerCase());
+  }
+
   /// Normaliza etiquetas legacy ('Vaca seca' -> 'Vaca escotera', 'Novilla de vientre' -> 'Novilla').
   static String normalizarCondicion(String raw) {
     final limpio = raw.trim();
@@ -610,6 +624,12 @@ class AnimalCache {
 
   bool get tieneRetiroActivo => enRetiroLeche || enRetiroCarne;
 
+  /// Etiqueta legible para mostrar en tarjetas y selectores:
+  /// si tiene nombre usa el nombre; si no, usa su categoría fisiológica + #ID (ej: "Maute #015").
+  String get etiquetaDisplay => nombreAlias.trim().isNotEmpty
+      ? nombreAlias.trim()
+      : '$condicionFisiologica #$numeroIdentificador';
+
   bool get esCriaOLevante {
     final c = condicionFisiologica.toLowerCase();
     return c.contains('becerr') || c.contains('maut');
@@ -789,6 +809,75 @@ class HojaVidaAnimal {
 }
 
 /// Registro histórico de desincorporación / beneficio en canal y liberación de N° Identificador.
+class RegistroMuerteAnimal {
+  static const List<String> causasComunes = [
+    'Enfermedad / Infección',
+    'Accidente / Trauma',
+    'Mordedura de serpiente',
+    'Parto / Distocia',
+    'Desconocida / Otra',
+  ];
+
+  final String idAnimal;
+  final String numeroIdentificador;
+  final String nombreAlias;
+  final String condicionFisiologica;
+  final String nombreRaza;
+  final String fechaFallecimiento;
+  final String causa;
+  final String? observaciones;
+  final bool pendienteSync;
+
+  const RegistroMuerteAnimal({
+    required this.idAnimal,
+    required this.numeroIdentificador,
+    required this.nombreAlias,
+    required this.condicionFisiologica,
+    required this.nombreRaza,
+    required this.fechaFallecimiento,
+    required this.causa,
+    this.observaciones,
+    this.pendienteSync = false,
+  });
+
+  String get etiquetaDisplay => nombreAlias.trim().isNotEmpty
+      ? nombreAlias.trim()
+      : '$condicionFisiologica #$numeroIdentificador';
+
+  factory RegistroMuerteAnimal.fromJson(Map<String, dynamic> json) {
+    return RegistroMuerteAnimal(
+      idAnimal: json['id_animal']?.toString() ?? '',
+      numeroIdentificador: json['numero_identificador']?.toString() ?? '',
+      nombreAlias: json['nombre_alias']?.toString() ?? '',
+      condicionFisiologica: ReglasZootecnicas.normalizarCondicion(
+        json['condicion_fisiologica']?.toString() ?? '',
+      ),
+      nombreRaza: json['nombre_raza']?.toString() ?? '',
+      fechaFallecimiento: json['fecha_baja']?.toString() ??
+          json['fecha_fallecimiento']?.toString() ??
+          '',
+      causa: json['causa_baja']?.toString() ??
+          json['causa']?.toString() ??
+          'No especificada',
+      observaciones: json['observaciones_baja']?.toString() ??
+          json['observaciones']?.toString(),
+      pendienteSync: json['pendiente_sync'] == true,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id_animal': idAnimal,
+        'numero_identificador': numeroIdentificador,
+        'nombre_alias': nombreAlias,
+        'condicion_fisiologica': condicionFisiologica,
+        'nombre_raza': nombreRaza,
+        'fecha_baja': fechaFallecimiento,
+        'causa_baja': causa,
+        'observaciones_baja': observaciones,
+        'pendiente_sync': pendienteSync,
+      };
+}
+
 class VentaCanalRegistro {
   final String idVentaCanal;
   final String idAnimal;

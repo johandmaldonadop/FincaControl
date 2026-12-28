@@ -20,6 +20,7 @@ from ..schemas import (
     CrearLoteRequest,
     CrearRazaRequest,
     CrearToroInseminacionRequest,
+    RegistrarFallecimientoRequest,
 )
 from ..security import get_current_user, require_admin
 
@@ -769,6 +770,75 @@ def crear_animal_manual(body: CrearAnimalRequest, admin=Depends(require_admin)):
         "id_animal": id_animal,
         "numero_identificador": numero,
         "condicion_fisiologica": condicion,
+    }
+
+
+@router.post("/animales/{id_animal}/fallecimiento")
+def registrar_fallecimiento_animal(
+    id_animal: str,
+    body: RegistrarFallecimientoRequest,
+    admin=Depends(require_admin),
+):
+    """Registra la muerte/defunción de un animal activo, libera su N° ID y conserva su trazabilidad."""
+    id_finca = admin.get("id_finca") or "finca-01"
+    ts = now_ms()
+    fecha_baja = body.fecha_fallecimiento[:10]
+    causa = body.causa.strip() or "No especificada"
+    obs = body.observaciones.strip() if body.observaciones else None
+
+    with transaction() as conn:
+        animal = conn.fetch_one(
+            """
+            SELECT * FROM ANIMALES
+            WHERE id_finca = ?
+              AND estado_actual = 'Activo'
+              AND (id_animal = ? OR numero_identificador = ?)
+            """,
+            (id_finca, id_animal, id_animal.strip().lstrip("#")),
+        )
+        if not animal:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Animal activo no encontrado en tu finca.",
+            )
+
+        conn.execute(
+            """
+            UPDATE ANIMALES
+            SET estado_actual = 'Muerto',
+                esta_prenada = 0,
+                fecha_baja = ?,
+                causa_baja = ?,
+                observaciones_baja = ?,
+                actualizado_en = ?
+            WHERE id_animal = ? AND id_finca = ?
+            """,
+            (fecha_baja, causa, obs, ts, animal["id_animal"], id_finca),
+        )
+        registrar_auditoria(
+            conn,
+            id_usuario=admin["id_usuario"],
+            rol_momento=admin["rol"],
+            modulo="Ganado",
+            tipo_accion="Registro de Fallecimiento / Baja por Muerte",
+            entidad_afectada="ANIMALES",
+            id_entidad_afectada=animal["id_animal"],
+            datos={
+                "numero_identificador_liberado": animal["numero_identificador"],
+                "condicion_fisiologica": animal["condicion_fisiologica"],
+                "fecha_fallecimiento": fecha_baja,
+                "causa": causa,
+                "observaciones": obs,
+            },
+            id_finca=id_finca,
+        )
+
+    return {
+        "mensaje": f"Fallecimiento registrado para #{animal['numero_identificador']}. El N° Identificador quedó liberado.",
+        "id_animal": animal["id_animal"],
+        "numero_identificador_liberado": animal["numero_identificador"],
+        "fecha_fallecimiento": fecha_baja,
+        "causa": causa,
     }
 
 

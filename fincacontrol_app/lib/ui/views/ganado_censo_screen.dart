@@ -83,97 +83,6 @@ class _GanadoCensoScreenState extends State<GanadoCensoScreen> {
     }
   }
 
-  Future<void> _dialogoNuevoLoteEnSitio() async {
-    final nomCtrl = TextEditingController();
-    final descCtrl = TextEditingController();
-    String tipo = 'General';
-    final res = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setM) => AlertDialog(
-          title: const Text('📍 Nuevo Lote / Potrero'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  controller: nomCtrl,
-                  autofocus: true,
-                  textCapitalization: TextCapitalization.words,
-                  decoration: const InputDecoration(
-                    labelText: 'Nombre del Lote / Potrero *',
-                    hintText: 'Ej: Potrero Maternidad, Lote Ordeño 1',
-                  ),
-                ),
-                const SizedBox(height: 10),
-                DropdownButtonFormField<String>(
-                  initialValue: tipo,
-                  isExpanded: true,
-                  decoration: const InputDecoration(labelText: 'Tipo de Lote'),
-                  items: const [
-                    DropdownMenuItem(value: 'General', child: Text('General')),
-                    DropdownMenuItem(value: 'Ordeño', child: Text('Ordeño')),
-                    DropdownMenuItem(
-                      value: 'Maternidad',
-                      child: Text('Maternidad'),
-                    ),
-                    DropdownMenuItem(value: 'Levante', child: Text('Levante')),
-                    DropdownMenuItem(value: 'Ceba', child: Text('Ceba')),
-                    DropdownMenuItem(
-                      value: 'Escotero',
-                      child: Text('Escotero'),
-                    ),
-                  ],
-                  onChanged: (v) {
-                    if (v != null) setM(() => tipo = v);
-                  },
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: descCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Descripción / Sector (Opcional)',
-                  ),
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Cancelar'),
-            ),
-            ElevatedButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Guardar Lote'),
-            ),
-          ],
-        ),
-      ),
-    );
-
-    if (res == true && nomCtrl.text.trim().isNotEmpty) {
-      try {
-        final (lote, _) = await widget.vm.crearNuevoLote(
-          nombreLote: nomCtrl.text.trim(),
-          tipoLote: tipo,
-          descripcion: descCtrl.text.trim(),
-        );
-        if (mounted) {
-          setState(() => _idLoteSeleccionado = lote.idLote);
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('✅ Lote "${lote.nombreLote}" creado.')),
-          );
-        }
-      } catch (e) {
-        if (mounted) {
-          ScaffoldMessenger.of(context)
-              .showSnackBar(SnackBar(content: Text('🚫 $e')));
-        }
-      }
-    }
-  }
-
   Future<void> _dialogoNuevoToroIaEnSitio() async {
     final codCtrl = TextEditingController();
     final nomCtrl = TextEditingController();
@@ -533,7 +442,8 @@ class _GanadoCensoScreenState extends State<GanadoCensoScreen> {
                       ),
                       Expanded(
                         child: _SubTabBtn(
-                          label: '🥩 Canal (${ventasCanal.length})',
+                          label:
+                              '📋 Bajas (${ventasCanal.length + vm.historialMuertes.length})',
                           activo: _tabActiva == 2,
                           onTap: () => setState(() => _tabActiva = 2),
                         ),
@@ -549,7 +459,7 @@ class _GanadoCensoScreenState extends State<GanadoCensoScreen> {
                 _construirVistaPadron(vm, todos, esAncha, esAdmin),
               if (esAdmin && _tabActiva == 1) _construirFormularioAlta(vm),
               if (esAdmin && _tabActiva == 2)
-                _construirVistaHistorialCanal(ventasCanal),
+                _construirVistaHistorialCanal(ventasCanal, vm.historialMuertes),
             ],
           ),
         );
@@ -567,8 +477,8 @@ class _GanadoCensoScreenState extends State<GanadoCensoScreen> {
     final conteos = vm.conteoPorCategoria;
     final paraOrdeno = vm.totalDisponiblesParaOrdeno;
     final prenadas = todos.where((a) => a.estaPrenada).length;
-    final sinLoteCount =
-        todos.where((a) => a.idLote == null || a.idLote!.isEmpty).length;
+    final machosOCeba =
+        todos.where((a) => a.sexo == 'Macho' || a.esCriaOLevante).length;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -593,13 +503,13 @@ class _GanadoCensoScreenState extends State<GanadoCensoScreen> {
               '$prenadas',
               color: AgroColors.successText,
             ),
-            _CensoKpi('📍 Lotes', '${vm.lotes.length}'),
+            _CensoKpi('🐂 Machos / Levante', '$machosOCeba'),
           ],
         ),
 
         const SizedBox(height: 14),
 
-        // Buscador O(1) + Filtros operativos + 10 Categorías con Totales + Lotes
+        // Buscador O(1) + Filtros operativos + 10 Categorías con Totales + Orden Numérico
         Container(
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
@@ -614,7 +524,7 @@ class _GanadoCensoScreenState extends State<GanadoCensoScreen> {
                 controller: _searchCtrl,
                 onChanged: vm.actualizarBusquedaCenso,
                 decoration: InputDecoration(
-                  hintText: 'Buscar por #N° ID, nombre, lote, hierro o raza...',
+                  hintText: 'Buscar por #N° ID, nombre, hierro o raza...',
                   prefixIcon: const Icon(Icons.search_rounded),
                   suffixIcon: vm.busquedaCenso.isNotEmpty
                       ? IconButton(
@@ -659,13 +569,43 @@ class _GanadoCensoScreenState extends State<GanadoCensoScreen> {
                 ],
               ),
               const SizedBox(height: 12),
-              const Text(
-                'Categorías del Rebaño (Total por tipo):',
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w800,
-                  color: AgroColors.textMuted,
-                ),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Flexible(
+                    child: Text(
+                      'Categorías del Rebaño (Total por tipo):',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w800,
+                        color: AgroColors.textMuted,
+                      ),
+                    ),
+                  ),
+                  TextButton.icon(
+                    style: TextButton.styleFrom(
+                      minimumSize: const Size(0, 32),
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    onPressed: () => vm.alternarOrdenNumeroCenso(),
+                    icon: Icon(
+                      vm.ordenNumeroDescendente
+                          ? Icons.arrow_downward_rounded
+                          : Icons.arrow_upward_rounded,
+                      size: 16,
+                    ),
+                    label: Text(
+                      vm.ordenNumeroDescendente
+                          ? 'N°: Mayor → Menor'
+                          : 'N°: Menor → Mayor',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                ],
               ),
               const SizedBox(height: 6),
               Wrap(
@@ -680,61 +620,6 @@ class _GanadoCensoScreenState extends State<GanadoCensoScreen> {
                     onTap: () => vm.seleccionarChipCenso(clave),
                   );
                 }).toList(),
-              ),
-              const SizedBox(height: 12),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  const Flexible(
-                    child: Text(
-                      '📍 Filtrar por Lote / Potrero:',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w800,
-                        color: AgroColors.textMuted,
-                      ),
-                    ),
-                  ),
-                  if (esAdmin)
-                    TextButton.icon(
-                      style: TextButton.styleFrom(
-                        minimumSize: const Size(0, 32),
-                        padding: const EdgeInsets.symmetric(horizontal: 8),
-                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      ),
-                      onPressed: _dialogoNuevoLoteEnSitio,
-                      icon: const Icon(Icons.add_location_alt_outlined, size: 16),
-                      label: const Text(
-                        'Nuevo Lote',
-                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
-                      ),
-                    ),
-                ],
-              ),
-              const SizedBox(height: 4),
-              Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                children: [
-                  _ChipFiltroCenso(
-                    label: 'Todos los lotes',
-                    activo: vm.filtroLoteCenso == null,
-                    onTap: () => vm.seleccionarLoteCenso(null),
-                  ),
-                  ...vm.lotes.map(
-                    (l) => _ChipFiltroCenso(
-                      label: '📍 ${l.nombreLote} (${l.cantidadAnimales})',
-                      activo: vm.filtroLoteCenso == l.idLote,
-                      onTap: () => vm.seleccionarLoteCenso(l.idLote),
-                    ),
-                  ),
-                  if (sinLoteCount > 0)
-                    _ChipFiltroCenso(
-                      label: 'Sin lote ($sinLoteCount)',
-                      activo: vm.filtroLoteCenso == 'SIN_LOTE',
-                      onTap: () => vm.seleccionarLoteCenso('SIN_LOTE'),
-                    ),
-                ],
               ),
             ],
           ),
@@ -817,10 +702,6 @@ class _GanadoCensoScreenState extends State<GanadoCensoScreen> {
         razas.any((r) => r.idRaza == _idRazaSeleccionada)
             ? _idRazaSeleccionada
             : (razas.isNotEmpty ? razas.first.idRaza : null);
-    final idLoteValido =
-        vm.lotes.any((l) => l.idLote == _idLoteSeleccionado)
-            ? _idLoteSeleccionado
-            : '';
     final idToroIaValido = vm.torosInseminacion
             .any((t) => t.idToroIa == _idToroIaSeleccionado)
         ? _idToroIaSeleccionado
@@ -1135,7 +1016,9 @@ class _GanadoCensoScreenState extends State<GanadoCensoScreen> {
                             items: [
                               const DropdownMenuItem(
                                 value: '',
-                                child: Text('Seleccionar toro IA...'),
+                                child: Text(
+                                  'Seleccionar toro de inseminación / pajuela...',
+                                ),
                               ),
                               ...vm.torosInseminacion.map(
                                 (t) => DropdownMenuItem(
@@ -1156,13 +1039,13 @@ class _GanadoCensoScreenState extends State<GanadoCensoScreen> {
                           height: 54,
                           child: OutlinedButton.icon(
                             style: OutlinedButton.styleFrom(
-                              minimumSize: const Size(92, 54),
+                              minimumSize: const Size(104, 54),
                               padding:
                                   const EdgeInsets.symmetric(horizontal: 10),
                             ),
                             onPressed: _dialogoNuevoToroIaEnSitio,
                             icon: const Icon(Icons.add, size: 16),
-                            label: const Text('IA'),
+                            label: const Text('Pajuela'),
                           ),
                         ),
                       ],
@@ -1216,56 +1099,7 @@ class _GanadoCensoScreenState extends State<GanadoCensoScreen> {
           ),
           const SizedBox(height: 12),
 
-          // 7. Lote / Potrero + Botón integrado Nuevo Lote
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: DropdownButtonFormField<String>(
-                  key: ValueKey('lote_${vm.lotes.length}_$idLoteValido'),
-                  initialValue: idLoteValido,
-                  isExpanded: true,
-                  decoration: const InputDecoration(
-                    labelText: 'Lote / Potrero (Opcional)',
-                  ),
-                  items: [
-                    const DropdownMenuItem(
-                      value: '',
-                      child: Text('Sin lote asignado'),
-                    ),
-                    ...vm.lotes.map(
-                      (l) => DropdownMenuItem(
-                        value: l.idLote,
-                        child: Text(
-                          '📍 ${l.nombreLote} (${l.tipoLote})',
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    ),
-                  ],
-                  onChanged: (v) => setState(
-                    () => _idLoteSeleccionado = (v == null || v.isEmpty) ? null : v,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              SizedBox(
-                height: 54,
-                child: OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(
-                    minimumSize: const Size(96, 54),
-                    padding: const EdgeInsets.symmetric(horizontal: 10),
-                  ),
-                  onPressed: _dialogoNuevoLoteEnSitio,
-                  icon: const Icon(Icons.add, size: 18),
-                  label: const Text('Lote'),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-
-          // 8. Propósito + Peso Actual
+          // 7. Propósito + Peso Actual
           Row(
             children: [
               Expanded(
@@ -1402,8 +1236,11 @@ class _GanadoCensoScreenState extends State<GanadoCensoScreen> {
     );
   }
 
-  Widget _construirVistaHistorialCanal(List<VentaCanalRegistro> ventas) {
-    if (ventas.isEmpty) {
+  Widget _construirVistaHistorialCanal(
+    List<VentaCanalRegistro> ventas,
+    List<RegistroMuerteAnimal> muertes,
+  ) {
+    if (ventas.isEmpty && muertes.isEmpty) {
       return Container(
         padding: const EdgeInsets.all(22),
         decoration: BoxDecoration(
@@ -1413,10 +1250,10 @@ class _GanadoCensoScreenState extends State<GanadoCensoScreen> {
         ),
         child: const Column(
           children: [
-            Text('🥩', style: TextStyle(fontSize: 34)),
+            Text('📋', style: TextStyle(fontSize: 34)),
             SizedBox(height: 8),
             Text(
-              'Sin ventas o beneficios en canal registrados',
+              'Sin bajas (ventas en canal ni fallecimientos) registradas',
               textAlign: TextAlign.center,
               style: TextStyle(
                 fontSize: 15,
@@ -1426,7 +1263,7 @@ class _GanadoCensoScreenState extends State<GanadoCensoScreen> {
             ),
             SizedBox(height: 4),
             Text(
-              'Para liquidar un ejemplar en canal y liberar su N° Identificador, abre su Hoja de Vida desde el Padrón Activo.',
+              'Para liquidar un animal en canal o registrar su fallecimiento, abre su Hoja de Vida desde el Padrón Activo.',
               textAlign: TextAlign.center,
               style: TextStyle(fontSize: 13.5, color: AgroColors.textMuted),
             ),
@@ -1437,8 +1274,99 @@ class _GanadoCensoScreenState extends State<GanadoCensoScreen> {
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: ventas
-          .map(
+      children: [
+        if (muertes.isNotEmpty) ...[
+          Text(
+            '🪦 Fallecimientos / Bajas por Muerte (${muertes.length})',
+            style: const TextStyle(
+              fontSize: 14.5,
+              fontWeight: FontWeight.w800,
+              color: AgroColors.dangerText,
+            ),
+          ),
+          const SizedBox(height: 8),
+          ...muertes.map(
+            (m) => Container(
+              margin: const EdgeInsets.only(bottom: 10),
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: AgroColors.dangerBg,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: AgroColors.dangerBorder, width: 1.5),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Expanded(
+                        child: Text(
+                          '🪦 ${m.etiquetaDisplay} • Ex-N° #${m.numeroIdentificador}',
+                          style: const TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w800,
+                            color: AgroColors.textMain,
+                          ),
+                        ),
+                      ),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Text(
+                          '🔓 #${m.numeroIdentificador} Liberado',
+                          style: const TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w800,
+                            color: AgroColors.dangerText,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 5),
+                  Text(
+                    'Fecha: ${m.fechaFallecimiento} • Causa: ${m.causa}',
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      color: AgroColors.textMain,
+                    ),
+                  ),
+                  if (m.observaciones != null &&
+                      m.observaciones!.isNotEmpty) ...[
+                    const SizedBox(height: 3),
+                    Text(
+                      '📝 ${m.observaciones}',
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        color: AgroColors.textMuted,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+        ],
+        if (ventas.isNotEmpty) ...[
+          Text(
+            '🥩 Ventas / Beneficios en Canal (${ventas.length})',
+            style: const TextStyle(
+              fontSize: 14.5,
+              fontWeight: FontWeight.w800,
+              color: AgroColors.textMain,
+            ),
+          ),
+          const SizedBox(height: 8),
+          ...ventas.map(
             (v) => Container(
               margin: const EdgeInsets.only(bottom: 10),
               padding: const EdgeInsets.all(15),
@@ -1455,7 +1383,7 @@ class _GanadoCensoScreenState extends State<GanadoCensoScreen> {
                     children: [
                       Expanded(
                         child: Text(
-                          '🥩 ${v.nombreAlias} • Ex-N° #${v.idNumeroLiberado}',
+                          '🥩 ${v.nombreAlias.isNotEmpty ? v.nombreAlias : '#${v.idNumeroLiberado}'} • Ex-N° #${v.idNumeroLiberado}',
                           style: const TextStyle(
                             fontSize: 15.5,
                             fontWeight: FontWeight.w800,
@@ -1503,8 +1431,9 @@ class _GanadoCensoScreenState extends State<GanadoCensoScreen> {
                 ],
               ),
             ),
-          )
-          .toList(),
+          ),
+        ],
+      ],
     );
   }
 }
@@ -1751,9 +1680,7 @@ class _TarjetaAnimalCenso extends StatelessWidget {
                         children: [
                           Flexible(
                             child: Text(
-                              animal.nombreAlias.isNotEmpty
-                                  ? animal.nombreAlias
-                                  : 'Ejemplar #${animal.numeroIdentificador}',
+                              animal.etiquetaDisplay,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
@@ -1804,7 +1731,7 @@ class _TarjetaAnimalCenso extends StatelessWidget {
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        'Hierro: ${animal.hierro}${animal.nombreLote != null ? ' • 📍 ${animal.nombreLote}' : ''}${animal.numeroMadre != null ? ' • Madre: #${animal.numeroMadre}' : ''}',
+                        'Hierro: ${animal.hierro}${animal.numeroMadre != null ? ' • Madre: #${animal.numeroMadre}' : ''}',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
