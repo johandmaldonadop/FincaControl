@@ -69,7 +69,7 @@ class _HojaVidaModalBodyState extends State<_HojaVidaModalBody> {
         return StatefulBuilder(
           builder: (dCtx, setModal) {
             return AlertDialog(
-              title: Text('🪦 Registrar Fallecimiento: ${a.etiquetaDisplay}'),
+              title: Text('Registrar Fallecimiento: ${a.etiquetaDisplay}'),
               content: SingleChildScrollView(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -186,8 +186,8 @@ class _HojaVidaModalBodyState extends State<_HojaVidaModalBody> {
                                 SnackBar(
                                   content: Text(
                                     enNube
-                                        ? '🪦 Fallecimiento de ${reg.etiquetaDisplay} registrado. N° #${reg.numeroIdentificador} liberado.'
-                                        : '📱 Fallecimiento guardado localmente. N° #${reg.numeroIdentificador} liberado.',
+                                        ? 'Fallecimiento de ${reg.etiquetaDisplay} registrado. N° #${reg.numeroIdentificador} liberado.'
+                                        : 'Fallecimiento guardado localmente. N° #${reg.numeroIdentificador} liberado.',
                                   ),
                                 ),
                               );
@@ -784,7 +784,7 @@ class _HojaVidaModalBodyState extends State<_HojaVidaModalBody> {
                 onPressed: () => _abrirDialogoFallecimiento(a),
                 icon: const Icon(Icons.heart_broken_outlined),
                 label: const Text(
-                  '🪦 Registrar Fallecimiento / Baja por Muerte',
+                  'Registrar Fallecimiento / Baja por Muerte',
                 ),
               ),
             ],

@@ -1277,7 +1277,7 @@ class _GanadoCensoScreenState extends State<GanadoCensoScreen> {
       children: [
         if (muertes.isNotEmpty) ...[
           Text(
-            '🪦 Fallecimientos / Bajas por Muerte (${muertes.length})',
+            'Fallecimientos / Bajas por Muerte (${muertes.length})',
             style: const TextStyle(
               fontSize: 14.5,
               fontWeight: FontWeight.w800,
@@ -1302,7 +1302,7 @@ class _GanadoCensoScreenState extends State<GanadoCensoScreen> {
                     children: [
                       Expanded(
                         child: Text(
-                          '🪦 ${m.etiquetaDisplay} • Ex-N° #${m.numeroIdentificador}',
+                          '${m.etiquetaDisplay} • Ex-N° #${m.numeroIdentificador}',
                           style: const TextStyle(
                             fontSize: 15,
                             fontWeight: FontWeight.w800,
